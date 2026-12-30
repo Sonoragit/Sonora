@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: sonora:; img-src 'self' file: sonora: https: data: blob:; media-src 'self' sonora: https: blob:; connect-src 'self' sonora: https: blob:; font-src 'self' file: sonora: data:; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; worker-src 'self' blob:">
+<title>Sonora</title>
+<link rel="stylesheet" href="style.css">
+<script src="../node_modules/hls.js/dist/hls.min.js"></script>
+</head>
+<body data-theme="warm" data-bg="cover">
+<div class="backdrop"><div class="bd-img" id="bdImg"></div><video id="bdVideo" class="bd-video" muted loop playsinline></video><div class="bd-grad" id="bdGrad"></div><div class="aurora"><i></i><i></i><i></i></div><canvas id="vis" class="vis"></canvas></div>
+<style id="userCss"></style>
+
+<!-- заголовок окна -->
+<header class="titlebar">
+  <div class="tb-left"><img src="../assets/icon.png" alt=""><span><b>Sonora</b></span></div>
+  <div class="tb-drag"></div>
+  <button class="room-pill hidden" id="roomPill" title="Комната «Слушать вместе»"><i></i><span>Комната</span></button>
+  <button class="acc-chip" id="accChip" title="Аккаунт"><span class="av" id="accAv"></span><b id="accName">Войти</b><i class="dot" id="accDot"></i></button>
+  <div class="tb-btns">
+    <button data-win="mini" title="Мини-плеер"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1"/></svg></button>
+    <button data-win="min" title="Свернуть"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button data-win="max" title="Развернуть" id="tbMax"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg></button>
+    <button data-win="close" class="close" title="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+</header>
+
+<div class="app" id="app">
+  <aside class="side" id="side">
+    <nav>
+      <button data-view="now" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg><span>Сейчас играет</span></button>
+      <button data-view="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Поиск</span></button>
+      <button data-view="import"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span>Импорт</span></button>
+      <button data-view="files"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><circle cx="10" cy="16" r="2"/><path d="M12 16v-5l3 1"/></svg><span>Мои файлы</span></button>
+      <button data-view="library"><svg viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 4l6 16"/></svg><span>Библиотека</span></button>
+      <button data-view="downloads"><svg viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 20h14"/></svg><span>Загрузки</span><em id="dlBadge"></em></button>
+      <button data-view="friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/></svg><span>Друзья</span><em id="frBadge"></em></button>
+      <button data-view="room"><svg viewBox="0 0 24 24"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2.5" y="14" width="4.5" height="6.5" rx="1.8"/><rect x="17" y="14" width="4.5" height="6.5" rx="1.8"/></svg><span>Слушать вместе</span><em id="roomBadge"></em></button>
+      <button data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Настройки</span></button>
+    </nav>
+    <div class="side-title"><span>Плейлисты</span><button class="icon sm" id="newPlaylist" title="Новый плейлист"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div id="sidePlaylists" class="side-list"></div>
+    <button class="side-collapse" id="sideCollapse" title="Свернуть меню"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+  </aside>
+
+  <main id="main">
+    <!-- СЕЙЧАС ИГРАЕТ -->
+    <section class="view on" id="view-now">
+      <div class="np-top">
+        <div class="np-cover">
+          <img id="npArt" alt="">
+          <div class="np-cover-ph" id="npPh"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></svg></div>
+          <button class="np-fab left" id="npAdd" title="Добавить в плейлист"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="np-fab right" id="npLike" title="В избранное"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg></button>
+        </div>
+        <div class="np-right">
+          <button class="np-source" id="npSource"><img id="npSrcArt" alt=""><span id="npSrcTitle">Очередь пуста</span><em id="npSrcCount">0</em></button>
+          <h1 id="npTitle">Ничего не играет</h1>
+          <a id="npArtist" class="np-artist" target="_blank">Найди трек во вкладке «Поиск»</a>
+          <div class="np-progress" id="npProgress">
+            <div class="pbar" id="pbar"><i id="pbarFill"></i><i class="buf" id="pbarBuf"></i><b id="pbarKnob"></b><span class="tip" id="pbarTip">0:00</span></div>
+            <canvas id="wave" class="hidden"></canvas>
+            <div class="times"><span id="npCur">0:00</span><span id="npDur">0:00</span></div>
+          </div>
+          <div class="np-card np-controls">
+            <button class="icon" data-p="repeat" title="Повтор"><svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3M3 11V9a4 4 0 0 1 4-4h13M7 22l-3-3 3-3M21 13v2a4 4 0 0 1-4 4H4"/></svg><i class="one">1</i></button>
+            <button class="icon" data-p="prev" title="Назад"><svg viewBox="0 0 24 24" class="fill"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+            <button class="icon play" data-p="toggle" title="Играть/пауза"><svg viewBox="0 0 24 24" class="fill pi"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+            <button class="icon" data-p="next" title="Вперёд"><svg viewBox="0 0 24 24" class="fill"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+            <button class="icon" data-p="shuffle" title="Перемешать"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+          </div>
+          <div class="np-card np-vol">
+            <button class="icon" data-p="mute" title="Без звука"><svg viewBox="0 0 24 24" class="vi"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w1" d="M16 9a4 4 0 0 1 0 6"/><path class="w2" d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
+            <input type="range" class="range vol" min="0" max="1" step="0.01" value="0.8" data-vol>
+            <span class="vol-val" id="volVal">80</span>
+            <button class="icon" id="eqBtn" title="Эквалайзер"><svg viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></button>
+            <button class="icon" data-win="mini" title="Мини-плеер"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1"/></svg></button>
+            <button class="icon" id="moreBtn" title="Ещё"><svg viewBox="0 0 24 24" class="fill"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>
+          </div>
+          <div class="np-chips" id="npChips"></div>
+        </div>
+      </div>
+      <div class="np-queue card">
+        <div class="q-head"><b>Очередь</b><span id="qInfo" class="muted"></span><div class="sp"></div>
+          <button class="ghost sm" id="qShuffleNow">Перемешать порядок</button><button class="ghost sm" id="qClear">Очистить</button></div>
+        <div id="npQueue"></div>
+      </div>
+    </section>
+
+    <!-- ПОИСК -->
+    <section class="view" id="view-search">
+      <div class="hero">
+        <h1>Найди свой звук</h1>
+        <form id="searchForm" class="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="q" placeholder="Трек, артист или ссылка на SoundCloud" autocomplete="off">
+          <button>Искать</button>
+        </form>
+        <div class="chips" id="searchType">
+          <button data-type="tracks" class="on">Треки</button>
+          <button data-type="playlists">Плейлисты</button>
+          <button data-type="albums">Альбомы</button>
+          <button data-type="users">Артисты</button>
+        </div>
+        <div class="recent" id="recent"></div>
+      </div>
+      <div id="results"></div>
+      <button id="more" class="ghost wide hidden">Показать ещё</button>
+    </section>
+
+    <!-- ИМПОРТ -->
+    <section class="view" id="view-import">
+      <div class="hero">
+        <h1 id="importTitle">Импорт</h1>
+        <div class="chips tabs" id="importTabs">
+          <button data-tab="sc" class="on">SoundCloud</button>
+          <button data-tab="likes">♥ Лайки</button>
+          <button data-tab="vk">ВКонтакте</button>
+          <button data-tab="list">Список треков</button>
+        </div>
+        <div class="imp-pane" data-pane="sc">
+          <p class="muted">Вставь ссылку на плейлист, альбом, трек, профиль артиста или лайки пользователя.</p>
+          <form id="importForm" class="search">
+            <svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+            <input id="importUrl" placeholder="https://soundcloud.com/artist/sets/playlist" autocomplete="off">
+            <button>Загрузить</button>
+          </form>
+        </div>
+        <div class="imp-pane hidden" data-pane="likes">
+          <p class="muted">Вставь ссылку на лайки или профиль любого пользователя SoundCloud — из его последних лайков соберётся плейлист. Подойдёт и просто ник.</p>
+          <form id="likesForm" class="search">
+            <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg>
+            <input id="likesUrl" placeholder="https://soundcloud.com/username/likes" autocomplete="off">
+            <button>Собрать</button>
+          </form>
+          <div class="likes-opts"><span class="muted small">Сколько последних лайков взять</span>
+            <div class="seg" id="likesN"><button type="button" data-n="100">100</button><button type="button" data-n="250">250</button><button type="button" data-n="500" class="on">500</button><button type="button" data-n="1000">1000</button></div></div>
+        </div>
+        <div class="imp-pane hidden" data-pane="vk"><div id="vkPane"></div></div>
+        <div class="imp-pane hidden" data-pane="list">
+          <p class="muted">Вставь список вида «Исполнитель — Название» (по треку в строке) или загрузи .txt. Каждый трек будет найден на SoundCloud, и получится плейлист. Подходит, чтобы перенести музыку из ВК, Яндекса, Spotify и откуда угодно.</p>
+          <textarea id="listText" class="field area" rows="8" placeholder="Кино — Группа крови&#10;Земфира — Хочешь?&#10;Daft Punk - Get Lucky"></textarea>
+          <div class="row-btns"><input id="listName" class="field" placeholder="Название плейлиста" value="Импорт из списка">
+            <button class="ghost" id="listFile">Загрузить .txt</button><button id="listGo">Найти и создать плейлист</button></div>
+          <input type="file" id="listFileInput" accept=".txt,.csv,.m3u,.m3u8,text/plain" class="hidden">
+        </div>
+      </div>
+      <div id="importResult"></div>
+    </section>
+
+    <!-- МОИ ФАЙЛЫ -->
+    <section class="view" id="view-files">
+      <div class="head-row"><h1>Мои файлы</h1><span class="muted" id="filesInfo"></span><div class="sp"></div>
+        <input id="filesFilter" class="field" placeholder="Фильтр…">
+        <select id="filesSort" class="field"><option value="added">Недавно добавленные</option><option value="title">По названию</option><option value="artist">По исполнителю</option><option value="album">По альбому</option><option value="duration">По длительности</option></select>
+      </div>
+      <div class="row-btns">
+        <button class="btn" id="filesAdd"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Добавить файлы</button>
+        <button class="ghost" id="filesAddDir">Добавить папку</button>
+        <button class="ghost" id="filesPlay">Слушать все</button>
+        <button class="ghost" id="filesShuffle">Вперемешку</button>
+        <button class="ghost" id="filesClean" title="Убрать треки, файлы которых удалены или перемещены">Убрать пропавшие</button>
+      </div>
+      <p class="muted small">Можно просто перетащить файлы или папку в окно. Поддерживаются MP3, M4A/AAC, FLAC, WAV, OGG, Opus, WebM. Теги и обложки читаются из файлов.</p>
+      <div id="filesList"></div>
+    </section>
+
+    <section class="view" id="view-library"><div id="libraryBody"></div></section>
+
+    <section class="view" id="view-downloads">
+      <div class="head-row"><h1>Загрузки</h1><div class="sp"></div><button class="ghost" id="dlClear">Очистить список</button><button class="ghost" id="openFolder">Открыть папку</button></div>
+      <p class="muted">Скачиваются оригинальные файлы, если автор включил загрузку на SoundCloud (метка FREE DL).</p>
+      <div id="dlList" class="list"></div>
+    </section>
+
+    <section class="view" id="view-profile"><div id="profileBody"></div></section>
+    <section class="view" id="view-friends"><div id="friendsBody"></div></section>
+    <section class="view" id="view-room"><div id="roomBody"></div></section>
+
+    <section class="view" id="view-settings">
+      <div class="head-row"><h1>Настройки</h1><div class="sp"></div><input id="setFilter" class="field" placeholder="Найти настройку…"></div>
+      <div id="settingsBody"></div>
+    </section>
+  </main>
+
+  <!-- нижняя панель (на всех вкладках, кроме «Сейчас играет») -->
+  <footer class="bar" id="bar">
+    <div class="bar-now" id="barNow">
+      <img id="bArt" alt="">
+      <div class="meta"><b id="bTitle">Ничего не играет</b><span id="bArtist">Выбери трек</span></div>
+      <button class="icon" id="bLike" title="В избранное"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg></button>
+    </div>
+    <div class="bar-center">
+      <div class="bar-ctrl">
+        <button class="icon" data-p="shuffle"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+        <button class="icon" data-p="prev"><svg viewBox="0 0 24 24" class="fill"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+        <button class="icon play" data-p="toggle"><svg viewBox="0 0 24 24" class="fill pi"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+        <button class="icon" data-p="next"><svg viewBox="0 0 24 24" class="fill"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+        <button class="icon" data-p="repeat"><svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3M3 11V9a4 4 0 0 1 4-4h13M7 22l-3-3 3-3M21 13v2a4 4 0 0 1-4 4H4"/></svg><i class="one">1</i></button>
+      </div>
+      <div class="bar-seek"><span id="bCur">0:00</span><div class="pbar sm" id="bBar"><i id="bFill"></i></div><span id="bDur">0:00</span></div>
+    </div>
+    <div class="bar-right">
+      <button class="icon" data-p="mute"><svg viewBox="0 0 24 24" class="vi"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w1" d="M16 9a4 4 0 0 1 0 6"/><path class="w2" d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
+      <input type="range" class="range vol" min="0" max="1" step="0.01" value="0.8" data-vol>
+      <button class="icon" data-go="now" title="Открыть «Сейчас играет»"><svg viewBox="0 0 24 24"><path d="M4 15l8-8 8 8"/></svg></button>
+    </div>
+  </footer>
+</div>
+
+<!-- МИНИ-ПЛЕЕР -->
+<div class="mini" id="mini">
+  <img id="mArt" alt="">
+  <div class="m-body">
+    <div class="m-top"><div class="meta"><b id="mTitle">—</b><span id="mArtist"></span></div>
+      <button class="icon sm" data-win="mini" title="Обычный режим"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+      <button class="icon sm" data-win="close" title="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="m-ctrl">
+      <button class="icon" data-p="prev"><svg viewBox="0 0 24 24" class="fill"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button class="icon play" data-p="toggle"><svg viewBox="0 0 24 24" class="fill pi"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+      <button class="icon" data-p="next"><svg viewBox="0 0 24 24" class="fill"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      <button class="icon sm" id="mLike"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg></button>
+    </div>
+    <div class="pbar sm" id="mBar"><i id="mFill"></i></div>
+  </div>
+</div>
+
+<!-- всплывающие окна -->
+<div class="pop hidden" id="pop"></div>
+<div class="modal hidden" id="modal"><div class="modal-box" id="modalBox"></div></div>
+<div id="toast"></div>
+<div class="drop hidden" id="drop"><div><svg viewBox="0 0 24 24"><path d="M12 4v12m0 0 5-5m-5 5-5-5M5 20h14"/></svg><b>Отпусти, чтобы добавить</b><span id="dropHint">Музыка попадёт в «Мои файлы», картинка или видео станет фоном</span></div></div>
+<!-- экран входа -->
+<div class="auth hidden" id="auth"></div>
+<audio id="audio" preload="auto" crossorigin="anonymous"></audio>
+<script src="app.js"></script>
+<script src="immersive.js"></script>
+<script src="social.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+services:
+  sonora:
+    build:
+      context: ..
+      dockerfile: server-kit/Dockerfile
+    container_name: sonora-server
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - TRUST_PROXY=0
+    volumes:
+      - sonora-data:/data
+volumes:
+  sonora-data:
