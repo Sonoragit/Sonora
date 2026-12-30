@@ -98,7 +98,7 @@ const Extra = (() => {
     q('#immTitle').textContent = t ? t.title : 'Ничего не играет';
     q('#immArtist').textContent = t ? t.artist : '';
     q('#immLike').classList.toggle('on', !!t && liked(t.id));
-    if (Lyr.on) Lyr.load();
+    if (Lyr.on && !Lyr.isFor(t)) { Lyr.manual = false; Lyr.load(); }
   }
   function tick() {
     if (!open) return;
@@ -126,6 +126,7 @@ const Extra = (() => {
     if (!S.cur) return toast('Сначала включи трек');
     if (!open) {
       open = true; curKey = ''; lastPlay = null;
+      if (withLyrics === undefined) { Lyr.on = false; Lyr.paint(false); }
       el.classList.remove('hidden'); document.body.classList.add('imm-on');
       requestAnimationFrame(() => el.classList.add('in'));
       raf = requestAnimationFrame(tick);
@@ -199,12 +200,26 @@ const Extra = (() => {
   const Lyr = {
     on: false, data: null, key: '', loading: false, idx: -2, userScroll: 0, offset: 0,
     box: q('#immLyr'),
+    vis: false, off: false, manual: false, tid: '',
+    paint(v) {
+      this.vis = v;
+      el.classList.toggle('with-lyr', v);
+      this.box.classList.toggle('hidden', !v);
+      q('#immLyrBtn').classList.toggle('on', v);
+    },
+    isFor(t) { return this.tid === this.keyOf(t) && !!(this.data || this.loading); },
+    // кнопка «Текст» / клавиша T — панель открыта, даже если текста нет (там ручной поиск)
     toggle(v) {
-      this.on = v === undefined ? !this.on : v;
-      el.classList.toggle('with-lyr', this.on);
-      this.box.classList.toggle('hidden', !this.on);
-      q('#immLyrBtn').classList.toggle('on', this.on);
-      if (this.on) this.load();
+      this.on = this.manual = v === undefined ? !this.vis : v;
+      this.off = !this.on;
+      this.paint(this.on);
+      if (this.on && !this.isFor(S.cur)) this.load();
+    },
+    // клик по обложке — ищем тихо и показываем панель, только если нашёлся точный текст
+    auto() {
+      if (this.off || this.vis) return;
+      this.on = true; this.manual = false;
+      if (this.isFor(S.cur)) { if (this.data) this.paint(true); } else this.load();
     },
     keyOf(t) { return t ? t.id + '|' + t.title + '|' + t.artist : ''; },
     async load(query) {
@@ -212,12 +227,14 @@ const Extra = (() => {
       const key = this.keyOf(t) + (query ? '|q:' + query : '');
       if (!t) { this.box.innerHTML = ''; return; }
       if (key === this.key && (this.data || this.loading)) return;
-      this.key = key; this.data = null; this.idx = -2; this.loading = true;
+      this.key = key; this.tid = this.keyOf(t); this.data = null; this.idx = -2; this.loading = true;
       this.box.innerHTML = `<div class="lyr-msg"><div class="lyr-spin"></div>Ищу текст песни…</div>`;
       let res = null, err = '';
       try { res = await api('lyrics', {track: t, q: query || ''}); } catch (e) { err = e.message; }
       if (this.key !== key) return;
       this.loading = false; this.data = res;
+      if (!this.on) return this.render(t, err);
+      this.paint(!!res || this.manual || !!query);
       this.render(t, err);
     },
     render(t, err) {
@@ -225,7 +242,7 @@ const Extra = (() => {
       const searchBox = (msg) => `<div class="lyr-msg">${msg}
         <form class="lyr-find" id="lyrFind"><input class="field" id="lyrQ" placeholder="Исполнитель и название" value="${esc((t.artist ? t.artist + ' ' : '') + t.title)}"><button class="btn" type="submit">${I.search}Найти</button></form></div>`;
       if (!d) {
-        this.box.innerHTML = searchBox(err ? esc(err) : 'Текст для этого трека не нашёлся.<br><small>Попробуй уточнить запрос — например, убрать лишнее из названия.</small>');
+        this.box.innerHTML = searchBox(err ? esc(err) : 'Точного текста для этого трека нет.<br><small>Можно поискать вручную — например, убрать лишнее из названия.</small>');
       } else if (d.synced && d.synced.length) {
         this.box.innerHTML = `<div class="lyr-lines" id="lyrLines"><div class="lyr-pad"></div>${d.synced.map((x, i) => `<p data-i="${i}" data-t="${x.t}">${x.l ? esc(x.l) : '<span class="lyr-note">♪</span>'}</p>`).join('')}<div class="lyr-pad"></div></div>
           <div class="lyr-foot"><span>Текст: ${esc(d.source)}${d.artist ? ' · ' + esc(d.artist) + ' — ' + esc(d.title) : ''}</span>
@@ -273,6 +290,8 @@ const Extra = (() => {
   // после смены трека сдвиг таймингов сбрасываем
   let lastId = null;
   setInterval(() => { const id = S.cur?.id; if (id !== lastId) { lastId = id; Lyr.offset = 0; } }, 1000);
+
+  $('.np-cover').addEventListener('click', e => { if (!e.target.closest('button') && S.cur) { show(); Lyr.auto(); } });
 
   return {show, hide, dlMenu, saveAudio, saveCover, isOpen: () => open, lyrics: () => show(true)};
 })();
