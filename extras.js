@@ -298,23 +298,58 @@ module.exports = function install(ctx) {
 
   /* ---------- тексты песен ---------- */
   const LYR = path.join(DATA, 'lyrics');
-  const LRC_UA = {'User-Agent': 'Sonora/2.6 (desktop music player)'};
-  const sameish = (a, b) => { const n = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ''); const x = n(a), y = n(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+  const LRC_UA = {'User-Agent': 'Sonora/1.0 (desktop music player)'};
+  // Пометки, которые не меняют слова песни. Всё остальное в скобках (Remix, Part 2…) — это уже другая песня.
+  const NOISE = /prod|official|video|audio|lyric|visuali[sz]er|remaster|\bmv\b|\bclip\b|клип|премьера|\bhd\b|\bhq\b|explicit|free\s*d(?:own)?l|out now|\blive\b|acoustic|акустик|slowed|sped\s*up|speed\s*up|reverb|nightcore|original mix|radio edit|(?:album|single) version|текст|альбом/i;
+  const VERSION = /remix|\bmix\b|\bedit\b|flip|bootleg|mash\s*-?up|cover|instrumental|karaoke|\bpart\b|\bpt\b|ремикс|кавер|минус|караоке|инструментал|часть/i;
   function cleanTitle(s) {
     return String(s || '')
-      .replace(/\[[^\]]*\]/g, ' ')
-      .replace(/\((?:[^)]*?(?:prod|official|video|audio|lyric|visuali[sz]er|remaster|mv\b|clip|клип|премьера|\bhd\b|\bhq\b|explicit|free\s*d(?:own)?l|out now)[^)]*)\)/gi, ' ')
+      .replace(/\[([^\]]*)\]/g, (m, x) => VERSION.test(x) && !/original mix|radio edit/i.test(x) ? ` ${x} ` : ' ')
+      .replace(/\(([^)]*)\)/g, (m, x) => NOISE.test(x) && !(VERSION.test(x) && !/original mix|radio edit/i.test(x)) ? ' ' : m)
       .replace(/\s+[|│].*$/, '')
       .replace(/\s+(?:prod\.?|produced by)\s.*$/i, '')
+      .replace(/\s+[-–—]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|radio edit|single version|album version)\b.*$/i, '')
+      .replace(/\s+[-–—+]?\s*(?:slowed|sped\s*up|speed\s*up|nightcore)(?:\s*(?:\+|&|and|n)?\s*reverb)?\s*$/i, '')
       .replace(/\s+/g, ' ').trim();
   }
-  const noFeat = s => String(s || '').replace(/\s*[([]?\s*(?:feat\.?|ft\.?|featuring|при уч\.?)\s[^)\]]*[)\]]?/gi, '').replace(/\s+/g, ' ').trim();
+  const queryArtist = s => noFeat(s).replace(/[\s_-]+(?:official|topic|vevo)\s*$/i, '');
+  const noFeat = s => String(s || '')
+    .replace(/\s*[([]\s*(?:feat\.?|ft\.?|featuring|при уч\.?)\s[^)\]]*[)\]]/gi, '')
+    .replace(/\s+(?:feat\.?|ft\.?|featuring|при уч\.?)\s.*$/gi, '').replace(/\s+/g, ' ').trim();
+  const TR = {а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya'};
+  const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[а-я]/g, c => TR[c]).normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
+  function titleKeys(s) {
+    const c = noFeat(cleanTitle(s)), out = [norm(c)];
+    // «Группа крови (Blood Type)» — перевод названия в скобках не считается отличием
+    if (/[а-яё]/i.test(c)) out.push(norm(c.replace(/\(([^)]*)\)/g, (m, x) => /[а-яё\d]/i.test(x) || VERSION.test(x) ? m : ' ')));
+    return out.filter(Boolean);
+  }
+  function artistKeys(s) {
+    const out = new Set(), raw = String(s || '');
+    const add = x => {
+      x = x.trim().replace(/^the\s+/i, '');
+      out.add(norm(x)); out.add(norm(x.replace(/[\s_-]+(?:official|music|topic|vevo)\s*$/i, '').replace(/vevo$/i, '')));
+    };
+    const base = raw.replace(/\([^)]*\)/g, ' ');
+    for (const v of [raw, base, ...[...raw.matchAll(/\(([^)]*)\)/g)].map(m => m[1])]) {
+      add(v); v.split(/\s*[,;&/+]\s*|\s+(?:x|х|и|and|feat\.?|ft\.?|featuring)\s+/i).forEach(add);
+    }
+    out.delete('');
+    return out;
+  }
+  // точное совпадение: и название, и хотя бы один исполнитель
+  function exact(c, title, artist) {
+    const a = titleKeys(c.t), b = titleKeys(title);
+    if (!a.some(x => b.includes(x))) return false;
+    const mine = artistKeys(c.a);
+    return [...artistKeys(artist)].some(x => mine.has(x));
+  }
   function candidates(t) {
-    const out = [], add = (a, ti) => { a = noFeat(cleanTitle(a)).split(/\s*(?:,|&| x | и )\s*/i)[0]; ti = noFeat(cleanTitle(ti)); if (ti && !out.some(c => c.a === a && c.t === ti)) out.push({a, t: ti}); };
-    const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(t.title || '');
+    const out = [], add = (a, ti) => { a = cleanTitle(a); ti = noFeat(cleanTitle(ti)); if (a && ti && !out.some(c => c.a === a && c.t === ti)) out.push({a, t: ti}); };
+    const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(cleanTitle(t.title));
     if (m) add(m[1], m[2]);
     add(t.artist, t.title);
-    if (m) add(t.artist, m[2]);
+    if (m) add(m[2], m[1]);
     return out;
   }
   function parseLrc(s) {
@@ -327,21 +362,17 @@ module.exports = function install(ctx) {
     }
     return out.sort((a, b) => a.t - b.t);
   }
-  function pickLrc(list, dur, c) {
-    let best = null, bs = -1e9;
-    for (const r of list || []) {
-      if (r.instrumental && !r.plainLyrics && !r.syncedLyrics) continue;
-      if (!r.syncedLyrics && !r.plainLyrics) continue;
-      const dd = dur && r.duration ? Math.abs(r.duration - dur) : 0;
-      if (dur && r.duration && dd > 15) continue;
-      let s = (r.syncedLyrics ? 50 : 0) - dd * 2;
-      if (c && sameish(r.artistName, c.a)) s += 20;
-      if (c && sameish(r.trackName, c.t)) s += 20;
-      if (s > bs) { bs = s; best = r; }
-    }
-    return best;
+  const unLrc = s => parseLrc(s).map(x => x.l).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  function fromLrc(r, dur) {
+    if (!r) return null;
+    // подсветка строк верна, только если длительность записи совпадает с треком
+    const timed = r.syncedLyrics && (!dur || Math.abs((r.duration || 0) - dur) <= 3);
+    return {source: 'LRCLIB', synced: timed ? parseLrc(r.syncedLyrics) : [], plain: r.plainLyrics || unLrc(r.syncedLyrics), title: r.trackName, artist: r.artistName, url: ''};
   }
-  const fromLrc = r => r && {source: 'LRCLIB', synced: parseLrc(r.syncedLyrics), plain: r.plainLyrics || '', title: r.trackName, artist: r.artistName, url: ''};
+  function pickLrc(list, dur) {
+    const score = r => { const d = dur ? Math.abs((r.duration || 0) - dur) : 0; return (r.syncedLyrics && d <= 3 ? 1000 : 0) - d; };
+    return (list || []).filter(r => r && (r.plainLyrics || r.syncedLyrics)).sort((a, b) => score(b) - score(a))[0] || null;
+  }
 
   // Учёт ошибок: «нет интернета» говорим, только если НИ ОДИН сервис не ответил вообще.
   // Ответ с кодом ошибки (403, 404, 500…) — это не проблема интернета, а «не нашлось / сервис закрыт».
@@ -359,33 +390,19 @@ module.exports = function install(ctx) {
 
   async function lrclib(t, q, pr) {
     const dur = Math.round((t.duration || 0) / 1000), base = 'https://lrclib.net/api/';
-    // превью SoundCloud (30 с) и треки без длительности — по длительности не фильтруем
-    const useDur = dur > 45 ? dur : 0;
     const json = u => safeGet(pr, base + u, {as: 'json', headers: LRC_UA, timeout: 20000});
-    const pick = (list, c) => pickLrc(list, useDur, c) || (useDur ? pickLrc(list, 0, c) : null);
-    if (q) return fromLrc(pick(await json('search?q=' + encodeURIComponent(q)), null));
-    const cands = candidates(t);
-    for (const c of cands) {
-      // поиск по базе — быстрый, поэтому сначала он
-      const r = pick(await json(`search?track_name=${encodeURIComponent(c.t)}${c.a ? '&artist_name=' + encodeURIComponent(c.a) : ''}`), c);
-      if (r) return fromLrc(r);
-      if (c.a && useDur) {
-        const g = await json(`get?artist_name=${encodeURIComponent(c.a)}&track_name=${encodeURIComponent(c.t)}&duration=${useDur}`);
-        if (g && (g.syncedLyrics || g.plainLyrics)) return fromLrc(g);
-      }
+    if (q) return fromLrc(pickLrc(await json('search?q=' + encodeURIComponent(q)), dur), dur);
+    let plain = null;
+    for (const c of candidates(t)) {
+      const lists = await Promise.all([
+        json(`search?track_name=${encodeURIComponent(c.t)}&artist_name=${encodeURIComponent(queryArtist(c.a))}`),
+        json('search?q=' + encodeURIComponent(queryArtist(c.a) + ' ' + c.t)),
+      ]);
+      const r = fromLrc(pickLrc(lists.flatMap(x => x || []).filter(x => exact(c, x.trackName, x.artistName)), dur), dur);
+      if (r && r.synced.length) return r;
+      if (r && !plain) plain = r;
     }
-    for (const c of cands) {
-      const r = pick(await json('search?q=' + encodeURIComponent((c.a + ' ' + c.t).trim())), c);
-      if (r) return fromLrc(r);
-    }
-    // последняя попытка — только название (у SoundCloud «артист» часто ник загрузившего)
-    const c0 = cands[0];
-    if (c0 && c0.t.length > 2) {
-      const list = (await json('search?q=' + encodeURIComponent(c0.t))) || [];
-      const r = pick(list.filter(x => sameish(x.trackName, c0.t)), null);
-      if (r) return fromLrc(r);
-    }
-    return null;
+    return plain;
   }
 
   // Genius отдаёт текст без таймингов — показываем его обычным текстом
@@ -409,34 +426,26 @@ module.exports = function install(ctx) {
   }
   const GENIUS_H = {Accept: 'application/json, text/plain, */*', Referer: 'https://genius.com/', 'Accept-Language': 'en-US,en;q=0.9,ru;q=0.8'};
   async function genius(t, q, pr) {
-    const c = candidates(t)[0] || {a: t.artist, t: t.title};
-    const r = await safeGet(pr, 'https://genius.com/api/search/multi?per_page=5&q=' + encodeURIComponent(q || `${c.a} ${c.t}`), {as: 'json', headers: GENIUS_H, timeout: 15000}, 1);
+    const cands = candidates(t), c = cands[0];
+    if (!q && !c) return null;
+    const r = await safeGet(pr, 'https://genius.com/api/search/multi?per_page=5&q=' + encodeURIComponent(q || `${queryArtist(c.a)} ${c.t}`), {as: 'json', headers: GENIUS_H, timeout: 15000}, 1);
     if (!r) return null;
     const hits = ((((r.response || {}).sections || []).find(s => s.type === 'song') || {}).hits || []).map(h => h.result).filter(Boolean);
-    const song = q ? hits[0] : hits.find(h => sameish(h.title, c.t) && (!c.a || sameish((h.primary_artist || {}).name, c.a) || sameish(h.artist_names, c.a)));
+    const song = q ? hits[0] : hits.find(h => cands.some(k => exact(k, h.title, h.artist_names || (h.primary_artist || {}).name)));
     if (!song || !song.url) return null;
     const html = await safeGet(pr, song.url, {as: 'text', headers: {Referer: 'https://genius.com/'}, timeout: 20000}, 1);
     const text = html ? geniusText(html) : '';
     return text ? {source: 'Genius', synced: [], plain: text, title: song.title, artist: song.artist_names || '', url: song.url} : null;
   }
 
-  // запасной источник: lyrics.ovh (обычный текст)
-  async function ovh(t, q, pr) {
-    const c = candidates(t)[0];
-    if (q || !c || !c.a) return null;
-    const r = await safeGet(pr, `https://api.lyrics.ovh/v1/${encodeURIComponent(c.a)}/${encodeURIComponent(c.t)}`, {as: 'json', timeout: 15000}, 1);
-    const text = r && String(r.lyrics || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
-    return text ? {source: 'lyrics.ovh', synced: [], plain: text, title: c.t, artist: c.a, url: ''} : null;
-  }
-
   const has = r => r && ((r.synced && r.synced.length) || r.plain);
   H.lyrics = async ({track: t, q} = {}) => {
     if (!t) return null;
-    const key = path.join(LYR, crypto.createHash('sha1').update(q ? 'q:' + q : `${t.artist}|${t.title}|${Math.round((t.duration || 0) / 1000)}`).digest('hex') + '.json');
+    const key = path.join(LYR, crypto.createHash('sha1').update(q ? 'v2q:' + q + '|' + Math.round((t.duration || 0) / 1000) : `v2|${t.artist}|${t.title}|${Math.round((t.duration || 0) / 1000)}`).digest('hex') + '.json');
     try { const c = JSON.parse(fs.readFileSync(key, 'utf8')); if (has(c)) return c; } catch (e) { /* нет в кэше */ }
     const pr = probe();
     let res = null;
-    for (const src of [lrclib, genius, ovh]) {
+    for (const src of [lrclib, genius]) {
       try { const r = await src(t, q, pr); if (has(r)) { res = r; break; } } catch (e) { /* следующий источник */ }
     }
     if (res) { try { fs.mkdirSync(LYR, {recursive: true}); fs.writeFileSync(key, JSON.stringify(res)); } catch (e) { /* кэш необязателен */ } return res; }
