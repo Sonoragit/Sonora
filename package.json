@@ -1,7 +1,7 @@
 {
   "name": "sonora",
   "productName": "Sonora",
-  "version": "2.6.1",
+  "version": "1.0.0",
   "description": "Sonora — музыкальный плеер: SoundCloud, ВКонтакте, свои файлы, друзья и совместное прослушивание",
   "author": "Sonora",
   "main": "main.js",
