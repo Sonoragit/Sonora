@@ -10,7 +10,8 @@
     "start": "electron .",
     "server": "node server/sonora-server.js",
     "dist": "electron-builder --win nsis --x64",
-    "dist:portable": "electron-builder --win portable --x64"
+    "dist:portable": "electron-builder --win portable --x64",
+    "dist:linux": "electron-builder --linux AppImage tar.gz --x64 --publish never"
   },
   "dependencies": {
     "hls.js": "^1.5.13"
@@ -42,7 +43,25 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "Sonora-Setup-${version}.exe"
+      "artifactName": "Sonora-Setup-${version}.exe",
+      "fileAssociations": [
+        {
+          "ext": [
+            "mp3",
+            "flac",
+            "m4a",
+            "ogg",
+            "opus",
+            "wav",
+            "aac",
+            "wma"
+          ],
+          "name": "Аудиофайл",
+          "description": "Аудиофайл (Sonora)",
+          "role": "Viewer",
+          "icon": "build/icon.ico"
+        }
+      ]
     },
     "portable": {
       "artifactName": "Sonora-Portable-${version}.exe"
@@ -63,28 +82,31 @@
       ],
       "language": "1049"
     },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "icon": "build/icon.png",
+      "category": "AudioVideo",
+      "executableName": "sonora",
+      "synopsis": "Музыкальный плеер",
+      "artifactName": "Sonora-${version}-linux-${arch}.${ext}",
+      "mimeTypes": [
+        "audio/mpeg",
+        "audio/flac",
+        "audio/mp4",
+        "audio/ogg",
+        "audio/opus",
+        "audio/x-wav",
+        "audio/aac",
+        "audio/x-ms-wma"
+      ]
+    },
     "compression": "maximum",
     "electronLanguages": [
       "ru",
       "en-US"
-    ],
-    "fileAssociations": [
-      {
-        "ext": [
-          "mp3",
-          "flac",
-          "m4a",
-          "ogg",
-          "opus",
-          "wav",
-          "aac",
-          "wma"
-        ],
-        "name": "Аудиофайл",
-        "description": "Аудиофайл (Sonora)",
-        "role": "Viewer",
-        "icon": "build/icon.ico"
-      }
     ]
   }
 }
