@@ -1,0 +1,88 @@
+'use strict';
+// Run with Electron from the source tree. Never use the listener's real
+// settings, media library, RPC credentials or server database.
+const {app} = require('electron');
+const fs = require('node:fs');
+const {join} = require('node:path');
+const {tmpdir} = require('node:os');
+const dir = fs.mkdtempSync(join(tmpdir(),'sonora-e2e-'));
+app.setPath('userData',dir);
+app.setPath('sessionData',dir);
+app.commandLine.appendSwitch('mute-audio');
+app.disableHardwareAcceleration();
+fs.writeFileSync(join(dir,'settings.json'),JSON.stringify({
+  accHost:false,accSkip:true,discordRpc:false,globalHotkeys:false,closeToTray:false,
+  animations:false,resume:false,startView:'library'
+}));
+
+// Three seconds of silent mono PCM for exercising media delivery and seeking.
+const file=join(dir,'Проверка — Тишина.wav');
+const wav=Buffer.alloc(44+3*16000);
+wav.write('RIFF');
+wav.writeUInt32LE(wav.length-8,4);
+wav.write('WAVEfmt ',8);
+wav.writeUInt32LE(16,16);
+wav.writeUInt16LE(1,20);
+wav.writeUInt16LE(1,22);
+wav.writeUInt32LE(8000,24);
+wav.writeUInt32LE(16000,28);
+wav.writeUInt16LE(2,32);
+wav.writeUInt16LE(16,34);
+wav.write('data',36);
+wav.writeUInt32LE(wav.length-44,40);
+fs.writeFileSync(file,wav);
+
+async function exercise(file) {
+  const select = q=>document.querySelector(q);
+  async function until(test,step) {
+    for(let i=0;i<200;i++){
+      if(test()) return;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    throw Error('Timeout: '+step+' '+select('#toast')?.textContent);
+  }
+  await until(()=>select('#libNew'),'load library');
+  const response=await window.sd.call('addPaths',[file]);
+  if(!response.ok || response.data.length!==1 || response.data[0].title!=='Тишина') throw Error('scan failed');
+  const [track]=response.data;
+  const audio=select('#audio');
+  audio.muted=true;
+  // Exercise the actual renderer handlers instead of substituting an audio mock.
+  addTracksToFiles([track],false);
+  await until(()=>select('#filesList .track [data-act=play]'),'render files');
+  select('#filesList .track [data-act=play]').click();
+  await until(()=>audio.readyState>=2 && audio.currentTime>0 && !audio.paused,'PCM playback');
+  audio.pause();
+  audio.currentTime=1.5;
+  await until(()=>!audio.seeking && Math.abs(audio.currentTime-1.5)<.1,'seek');
+  select('nav [data-view=now]').click();
+  await until(()=>select('#npQueue .track.playing'),'queue');
+  select('#npQueue [data-act=like]').click();
+  select('nav [data-view=library]').click();
+  await until(()=>select('#libraryBody [data-open=liked]')?.textContent.includes('1 трек'),'favorites');
+  select('#libraryBody [data-open=liked]').click();
+  await until(()=>select('#libraryBody .track')?.textContent.includes('Тишина'),'playlist');
+  select('nav [data-view=settings]').click();
+  await until(()=>select('#settingsBody [data-set]'),'settings');
+  return true;
+}
+
+const watchdog=setTimeout(()=>{console.error('Electron smoke test timed out');app.exit(1);},60000);
+app.once('browser-window-created',(_event,win)=>{
+  win.webContents.once('did-finish-load',async()=>{
+    try {
+      const ok=await win.webContents.executeJavaScript('('+exercise.toString()+')('+JSON.stringify(file)+')',true);
+      if (!ok) throw Error('Incomplete renderer check');
+      console.log('Electron smoke test passed');
+      app.quit();
+    } catch(error) {
+      console.error(error);
+      app.exit(1);
+    }
+  });
+});
+app.once('quit',()=>{
+  clearTimeout(watchdog);
+  try {fs.rmSync(dir,{recursive:true,force:true});} catch {}
+});
+require('../main');
