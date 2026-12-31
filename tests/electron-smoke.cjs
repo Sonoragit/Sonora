@@ -62,6 +62,9 @@ async function exercise(file,base) {
   audio.pause();
   audio.currentTime=1.5;
   await until(()=>!audio.seeking && Math.abs(audio.currentTime-1.5)<.1,'seek');
+  Extra.show();
+  await until(()=>select('#immTitle').textContent==='Тишина' && select('#immPlay svg'),'cover mode');
+  select('#immClose').click();
   select('nav [data-view=now]').click();
   await until(()=>select('#npQueue .track.playing'),'queue');
   select('#npQueue [data-act=like]').click();
@@ -81,6 +84,10 @@ async function exercise(file,base) {
   await until(()=>select('#settingsBody [data-acc=login]'),'account controls');
   select('#settingsBody [data-acc=login]').click();
   await until(()=>select('#authForm'),'login form');
+  select('#authForm [data-am=register]').click();
+  await until(()=>select('#authForm [name=password2]'),'register form');
+  select('#authForm [data-am=login]').click();
+  await until(()=>select('#authForm [name=login]') && !select('#authForm [name=password2]'),'return to login');
   select('#authForm [name=login]').value='offline';
   select('#authForm [name=password]').value='local-test';
   select('#authGo').click();

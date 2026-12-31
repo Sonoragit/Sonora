@@ -2,7 +2,7 @@
 //! Only fixed markup is trusted. All user fields are escaped before assembly.
 use super::*;
 mod files;
-mod social;
+mod pages;
 use controls::escape;
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -467,7 +467,9 @@ pub fn renderer() -> impl FnMut(V) -> Result<V> {
 }
 fn render(data: &V) -> Result<V> {
     let html = match s(&data["view"]) {
-        name @ ("profile" | "friends" | "room" | "people") => social::render(name, data)?,
+        name @ ("lyrics" | "auth" | "profile" | "friends" | "room" | "people") => {
+            pages::render(name, data)?
+        }
         "playlist" => return Ok(playlist(data)),
         "list" => return Ok(rows(data, false)),
         "queue" => return Ok(rows(data, true)),

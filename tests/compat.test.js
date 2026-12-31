@@ -305,10 +305,12 @@ test('interrupted export never publishes a partial file',async t=>{
 test('rendered playlists, queue, library and latest view win during concurrent updates',async t=>{
   const dir=temp(t),core=native('desktop',dir);
   const src=fs.readFileSync(join(__dirname,'../renderer/app.js'),'utf8');
-  const code=src.slice(src.indexOf('const ICON ='),src.indexOf('/* ---------- утилиты'))+
-    src.slice(src.indexOf('function viewMarkup('),src.indexOf('function trackView('));
+  const html=fs.readFileSync(join(__dirname,'../renderer/index.html'),'utf8');
+  const icons=Object.fromEntries(Array.from(html.matchAll(/<svg data-icon="(\w+)" ([^\n]*?<\/svg>)/g),m=>[m[1],'<svg '+m[2]]));
+  assert.ok(icons.play && icons.heart);
+  const code=src.slice(src.indexOf('function viewMarkup('),src.indexOf('function trackView('));
   const commits=[],errors=[];
-  const ui=Function('api','toast',code+';return {view,replaceView}')(core.call,msg=>errors.push(msg));
+  const ui=Function('api','toast','ICON',code+';return {view,replaceView}')(core.call,msg=>errors.push(msg),icons);
   const tracks=[{title:'<b>A</b>',id:1,artist:'x',source:'local',duration:60100},
     {title:'B',artist:'y',id:2,source:'vk',duration:1000,downloadable:true}];
   const box={};

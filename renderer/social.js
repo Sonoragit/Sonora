@@ -16,25 +16,7 @@
   const logged = () => !!(A.info && A.info.loggedIn && A.me);
 
   /* ---------- мелочи ---------- */
-  const SVG = {
-    crown: '<svg viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>',
-    copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
-    send: '<svg viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7z"/></svg>',
-    plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-    check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
-    x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
-    user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
-    users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>',
-    head: '<svg viewBox="0 0 24 24"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2.5" y="14" width="4.5" height="6.5" rx="1.8"/><rect x="17" y="14" width="4.5" height="6.5" rx="1.8"/></svg>',
-    edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>',
-    out: '<svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
-    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
-    play: '<svg viewBox="0 0 24 24" class="fill"><path d="M7 4.5v15l13-7.5z"/></svg>',
-    sync: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/></svg>',
-    cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
-    more: '<svg viewBox="0 0 24 24" class="fill"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
-    heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg>',
-  };
+  const SVG = {...ICON, edit:ICON.profileEdit};
   const COLORS = ['#d9694f', '#e5484d', '#ff5c8a', '#f5a524', '#30a46c', '#12a594', '#3e9bff', '#6e56cf', '#d6409f', '#8d8d8d'];
   const color = u => (u && u.color) || '#d9694f';
   const initials = u => esc(((u && (u.name || u.login)) || '?').trim().charAt(0).toUpperCase());
@@ -213,33 +195,10 @@
     const s = A.info ? A.info.server : '';
     return /127\.0\.0\.1|localhost/.test(s) ? 'этот компьютер' : s.replace(/^https?:\/\//, '');
   }
-  function showAuth(mode) {
+  async function showAuth(mode) {
     if (mode) A.authMode = mode;
     const reg = A.authMode === 'register', el = $('#auth');
-    el.innerHTML = `<div class="auth-bg"><i></i><i></i><i></i></div>
-      <div class="auth-wrap">
-        <div class="auth-hero">
-          <img src="../assets/icon.png" alt="">
-          <h1>Sonora</h1>
-          <p>Твоя музыка, друзья и совместное прослушивание — в одном месте.</p>
-          <ul><li>${SVG.user}<span>Профиль с аватаркой, баннером и любимыми треками</span></li>
-            <li>${SVG.users}<span>Друзья видят, что ты слушаешь прямо сейчас</span></li>
-            <li>${SVG.head}<span>Комнаты: слушайте один трек синхронно и болтайте в чате</span></li></ul>
-        </div>
-        <form class="auth-card" id="authForm" autocomplete="off">
-          <div class="auth-tabs"><button type="button" data-am="login" class="${reg ? '' : 'on'}">Вход</button><button type="button" data-am="register" class="${reg ? 'on' : ''}">Регистрация</button></div>
-          <h2>${reg ? 'Создай аккаунт' : 'С возвращением'}</h2>
-          <p class="muted">${reg ? 'Пара секунд — и можно добавлять друзей.' : 'Войди, чтобы увидеть друзей и комнаты.'}</p>
-          ${reg ? '<label class="af"><span>Имя</span><input class="field" name="name" maxlength="40" placeholder="Как тебя показывать друзьям"></label>' : ''}
-          <label class="af"><span>Логин</span><input class="field" name="login" maxlength="24" placeholder="${reg ? 'латиница, цифры, _ и .' : 'твой логин'}" spellcheck="false"></label>
-          <label class="af"><span>Пароль</span><input class="field" name="password" type="password" maxlength="128" placeholder="${reg ? 'не меньше 6 символов' : '••••••'}"></label>
-          ${reg ? '<label class="af"><span>Повтори пароль</span><input class="field" name="password2" type="password" maxlength="128"></label>' : ''}
-          <div class="auth-err" id="authErr"></div>
-          <button class="btn big" type="submit" id="authGo">${reg ? 'Зарегистрироваться' : 'Войти'}</button>
-          <div class="auth-server"><span class="sdot ${A.info && A.info.host.error ? 'bad' : ''}"></span><span>Сервер: <b>${esc(hostLabel())}</b></span><button type="button" class="link" id="authSrv">Изменить</button></div>
-          <button type="button" class="link skip" id="authSkip">Продолжить без аккаунта</button>
-        </form>
-      </div>`;
+    if (!await view(el,{view:'auth',reg,host:hostLabel(),failed:!!A.info?.host.error},null,'',SVG)) return;
     el.classList.remove('hidden'); document.body.classList.add('auth-open');
     const form = el.querySelector('#authForm');
     el.querySelectorAll('[data-am]').forEach(b => b.onclick = () => showAuth(b.dataset.am));
@@ -260,7 +219,7 @@
       }
       btn.disabled = true; btn.textContent = reg ? 'Создаю аккаунт…' : 'Вхожу…';
       try {
-        A.me = await api('accAuth', {mode: A.authMode, login, password: f.password, name: (f.name || '').trim()});
+        A.me = await api('accAuth', {mode: reg ? 'register' : 'login', login, password: f.password, name: (f.name || '').trim()});
         S.set.accSkip = false;
         await refreshInfo();
         hideAuth(); renderAll(); loadFriends(); loadRoom(); presence(true);
@@ -271,7 +230,7 @@
       }
     };
   }
-  function hideAuth() { $('#auth').classList.add('hidden'); $('#auth').innerHTML = ''; document.body.classList.remove('auth-open'); }
+  function hideAuth() { $('#auth').classList.add('hidden'); replaceView($('#auth'),''); document.body.classList.remove('auth-open'); }
 
   function serverDialog() {
     const cur = A.info ? A.info.server : '';

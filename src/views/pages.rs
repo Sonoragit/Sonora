@@ -1,4 +1,4 @@
-//! Social pages share HTML templates with automatic escaping. Avatar and SVG
+//! The renderer and Rust core share HTML templates with automatic escaping. Avatar and SVG
 //! slots are filled by the renderer to avoid roundtripping base64 images.
 use super::*;
 use minijinja::{context, Environment};
@@ -7,6 +7,8 @@ static PAGES: LazyLock<Environment<'static>> = LazyLock::new(|| {
     let mut env = Environment::new();
     env.set_auto_escape_callback(|_| minijinja::AutoEscape::Html);
     for (name, source) in [
+        ("lyrics.html", include_str!("lyrics.html")),
+        ("auth.html", include_str!("auth.html")),
         ("profile.html", include_str!("profile.html")),
         ("friends.html", include_str!("friends.html")),
         ("room.html", include_str!("room.html")),
@@ -14,11 +16,15 @@ static PAGES: LazyLock<Environment<'static>> = LazyLock::new(|| {
         ("friend-cards.html", include_str!("friend-cards.html")),
     ] {
         env.add_template(name, source)
-            .expect("invalid social template")
+            .expect("invalid page template")
     }
     env
 });
 pub fn render(view: &str, data: &V) -> Result<String> {
+    let page = PAGES.get_template(&format!("{view}.html"))?;
+    if matches!(view, "lyrics" | "auth") {
+        return Ok(page.render(data)?);
+    }
     let members = list(&data["members"]).len() as u64;
     let noun = if view == "room" {
         decline(members, ["участник", "участника", "участников"])
@@ -29,13 +35,33 @@ pub fn render(view: &str, data: &V) -> Result<String> {
         .iter()
         .filter(|u| u["online"] == true)
         .count();
-    let page = PAGES.get_template(&format!("{view}.html"))?;
     Ok(page
         .render(context! {noun=>noun,online=>online,own=>data["p"]["relation"]=="self",..minijinja::Value::from_serialize(data)})?)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn auth_and_lyrics_use_escaped_inputs() {
+        let reg = render("auth", &json!({"reg":true,"host":"<srv>"})).unwrap();
+        assert!(reg.contains("password2") && reg.contains("&lt;srv&gt;"));
+        assert!(!render("auth", &json!({"reg":false}))
+            .unwrap()
+            .contains("password2"));
+        let plain = render(
+            "lyrics",
+            &json!({"lyrics":{"plain":"<x>\ny","source":"test"}}),
+        )
+        .unwrap();
+        assert!(plain.contains("&lt;x&gt;<br>y"));
+        let timed = render(
+            "lyrics",
+            &json!({"lyrics":{"synced":[{"t":120,"l":"<x>"}]}}),
+        )
+        .unwrap();
+        assert!(timed.contains("data-t=\"120\"") && timed.contains("&lt;x&gt;"));
+        assert!(render("lyrics", &json!({})).unwrap().contains("lyrFind"));
+    }
     #[test]
     fn friends_tabs_and_roles() {
         let mut data = json!({"tab":"friends","friends":[{"id":"a","name":"<Test>","slot":0,"online":true,"room":{"id":"a","count":1}}],

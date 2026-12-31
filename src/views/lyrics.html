@@ -1,0 +1,13 @@
+{% if not lyrics %}
+<div class="lyr-msg">{% if error %}{{ error }}{% else %}Точного текста для этого трека нет.<br><small>Можно поискать вручную — например, убрать лишнее из названия.</small>{% endif %}
+  <form class="lyr-find" id="lyrFind"><input class="field" id="lyrQ" placeholder="Исполнитель и название" value="{% if artist %}{{ artist }} {% endif %}{{ title }}"><button class="btn" type="submit"><!--i:search-->Найти</button></form></div>
+{% else %}
+{% if lyrics.synced %}
+<div class="lyr-lines" id="lyrLines"><div class="lyr-pad"></div>{% for line in lyrics.synced %}<p data-i="{{ loop.index0 }}" data-t="{{ line.t }}">{% if line.l %}{{ line.l }}{% else %}<span class="lyr-note">♪</span>{% endif %}</p>{% endfor %}<div class="lyr-pad"></div></div>
+{% else %}
+<div class="lyr-lines plain" id="lyrLines"><div class="lyr-hint">Тайминги для этой песни не нашлись — показываю текст целиком</div>{% for line in (lyrics.plain or '')|split("\n") %}{% if not loop.first %}<br>{% endif %}{{ line }}{% endfor %}</div>
+{% endif %}
+<div class="lyr-foot"><span>Текст: {{ lyrics.source }}{% if lyrics.artist %} · {{ lyrics.artist }} — {{ lyrics.title }}{% endif %}</span>
+  {% if lyrics.synced %}<span class="lyr-sync"><button data-off="-500" title="Текст раньше">−0.5с</button><em id="lyrOff">{{ offset }}</em><button data-off="500" title="Текст позже">+0.5с</button></span>
+  {% elif lyrics.url %}<button class="lyr-link" data-lyr="open">Открыть на Genius</button>{% endif %}<button class="lyr-link" data-lyr="other">Не тот текст?</button></div>
+{% endif %}
