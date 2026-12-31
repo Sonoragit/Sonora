@@ -17,6 +17,7 @@ mod providers;
 mod queue;
 mod server;
 mod settings;
+mod sync;
 mod tags;
 mod views;
 

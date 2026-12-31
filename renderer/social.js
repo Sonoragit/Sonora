@@ -535,6 +535,10 @@
 
   function setRoom(room, initial) {
     const was = A.room;
+    if (!room || was?.id!==room.id) {
+      clearTimeout(R.bT);
+      R.qsig=''; R.wantQ=R.forcePlay=false; R.quietUntil=R.ignorePauseUntil=0;
+    }
     if (!room) {
       A.room = null; R.lastRev = 0;
       if (was && !initial) toast('Ты вышел из комнаты');
@@ -553,38 +557,47 @@
   function onRoomState(st) {
     if (!A.room) return;
     const prev = A.room.state || {};
+    if (st.rev && st.rev < Math.max(prev.rev || 0,R.lastRev)) return;
     if (!st.queue) st.queue = prev.queue || [];
     A.room.state = st;
     if (S.view === 'room') renderRoomNow();
     if (st.by === A.me.id) { R.lastRev = Math.max(R.lastRev, st.rev); return; }
     applyState(st);
   }
-  function expectedPos(st) { return st.playing ? st.pos + Math.max(0, serverNow() - st.at) : st.pos; }
-  function applyState(st, force) {
-    if (!st || !st.track) return;
-    if (!force && st.rev && st.rev <= R.lastRev) return;
-    R.lastRev = Math.max(R.lastRev, st.rev || 0);
-    R.quietUntil = Date.now() + 1500;
-    const want = expectedPos(st);
-    if (st.queue && st.queue.length && sig(st.queue) !== sig(S.queue)) {
-      S.queue = st.queue.slice(); S.orig = S.queue.slice();
-      S.source = {title: `Комната «${A.room.name}»`, artwork: st.track.artwork, open: {view: 'room'}};
-      renderSource(); renderQueue();
+  let syncTicket = 0;
+  async function applyState(st, force, tick = false) {
+    const room = A.room, snapshot = S.queue, current = S.cur, idx = S.idx;
+    if (!room || !st?.track || !syncable(st.track)) return;
+    if (!tick && !force && st.rev && st.rev <= R.lastRev) return;
+    const incoming = tick ? [] : (st.queue || []).filter(syncable);
+    const ticket = ++syncTicket;
+    let action;
+    try {
+      action = await api('sync',{
+        tick,idx,current:current?.id,track:st.track.id,duration:st.track.duration,remoteIdx:st.idx,
+        local:tick ? [] : snapshot.map(t=>syncable(t) ? t.id : null),incoming:incoming.map(t=>t.id),
+        now:serverNow(),at:st.at,pos:st.pos,playing:!!st.playing,time:audio.currentTime*1000,
+        paused:audio.paused,loaded:!!(audio.currentSrc || S.hls)
+      });
+    } catch(e) { if (ticket===syncTicket && !tick) toast(e.message,true); return; }
+    if (!action || ticket!==syncTicket || room!==A.room || st!==room.state ||
+        current!==S.cur || snapshot!==S.queue || idx!==S.idx) return;
+    R.quietUntil = Date.now()+action.quiet;
+    if (!tick) {
+      R.lastRev = Math.max(R.lastRev, st.rev || 0);
+      if (action.replace) {
+        S.queue = incoming; S.orig = incoming.slice();
+        S.source = {title:'Комната «'+room.name+'»',artwork:st.track.artwork,open:{view:'room'}};
+        renderSource();
+      }
+      if (action.insert) { S.queue.splice(action.idx,0,st.track); S.orig.push(st.track); }
+      S.idx = action.idx; R.qsig = sig(S.queue);
+      if (action.load !== undefined) { R.ignorePauseUntil=R.quietUntil; load(action.load,st.playing); return; }
+      if (action.replace || action.insert || idx!==S.idx) renderQueue();
     }
-    R.qsig = sig(S.queue);
-    if (!S.cur || String(S.cur.id) !== String(st.track.id)) {
-      let i = S.queue.findIndex(t => String(t.id) === String(st.track.id));
-      if (i < 0) { i = Math.max(0, S.idx + 1); S.queue.splice(i, 0, st.track); S.orig.push(st.track); R.qsig = sig(S.queue); }
-      S.idx = i;
-      R.quietUntil = R.ignorePauseUntil = Date.now() + 5000;
-      load(Math.min(want, Math.max(0, (st.track.duration || 1e9) - 3000)), st.playing);
-      return;
-    }
-    if (!audio.currentSrc && !S.hls) { R.quietUntil = R.ignorePauseUntil = Date.now() + 5000; load(want, st.playing); return; }
-    const diff = Math.abs(audio.currentTime * 1000 - want);
-    if (diff > 1500) seekTo(want / 1000);
-    if (st.playing && audio.paused) play();
-    else if (!st.playing && !audio.paused) { audio.pause(); audio.volume = targetVol(); }
+    if (action.seek!==undefined) seekTo(action.seek/1000);
+    if (action.play===true) play();
+    if (action.play===false) { audio.pause(); audio.volume = targetVol(); }
   }
   // отправить своё состояние в комнату (с задержкой, чтобы склеить пачку событий)
   function broadcast(withQueue, forcePlay) {
@@ -603,21 +616,28 @@
     }
     const q = S.queue.filter(syncable);
     const body = {track: strip(t), playing: fp ? true : !audio.paused, pos: fp ? 0 : Math.round((audio.currentTime || 0) * 1000), idx: Math.max(0, q.indexOf(t))};
-    if (wq || sig(S.queue) !== R.qsig) { body.queue = q.slice(0, 300).map(strip); R.qsig = sig(S.queue); }
-    try { const r = await net('POST', `/rooms/${A.room.id}/state`, body); R.lastRev = Math.max(R.lastRev, r.rev); }
-    catch (e) { if (/хозяин/i.test(e.message)) deny(); else toast(e.message, true); }
+    const room = A.room, signature=sig(S.queue);
+    if (wq || signature !== R.qsig) body.queue=q.slice(0,300).map(strip);
+    try {
+      const r=await net('POST','/rooms/'+room.id+'/state',body);
+      if (room!==A.room || r.rev < R.lastRev) return;
+      if (body.queue) R.qsig=signature;
+      R.lastRev=Math.max(R.lastRev,r.rev);
+    } catch(e) {
+      if (room!==A.room) return;
+      if (/хозяин/i.test(e.message)) deny(); else toast(e.message,true);
+    }
   }
   function deny() {
     if (Date.now() - R.denyT > 4000) { R.denyT = Date.now(); toast('В этой комнате управляет хозяин — твои действия не влияют на других', true); }
-    if (A.room && A.room.state) setTimeout(() => applyState(A.room.state, true), 300);
+    const room = A.room;
+    if (room?.state) setTimeout(() => { if (A.room===room) applyState(room.state,true); },300);
   }
   // проверка рассинхрона: раз в 4 секунды подтягиваемся к общему времени
   setInterval(() => {
     const st = A.room && A.room.state;
     if (!st || !st.track || !S.cur || quiet() || st.by === A.me?.id) return;
-    if (String(S.cur.id) !== String(st.track.id) || !st.playing || audio.paused || audio.readyState < 3) return;
-    const want = expectedPos(st);
-    if (Math.abs(audio.currentTime * 1000 - want) > 2500) { R.quietUntil = Date.now() + 1500; seekTo(want / 1000); }
+    if (audio.readyState >= 3 && st.playing && !audio.paused) applyState(st,false,true);
   }, 4000);
 
   audio.addEventListener('playing', () => { if (A.room && !quiet()) broadcast(false); presence(); });

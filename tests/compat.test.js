@@ -357,3 +357,36 @@ test('catalog matching, v2 cache, fallback and network failure',async t=>{
     assert.ok(fs.readdirSync(folder).every(p=>p.endsWith('.json')));
   } finally {await core.close();}
 });
+
+test('room sync preserves duplicate positions and drops delayed events after leaving',async t=>{
+  const dir=temp(t),core=native('desktop',dir);
+  const js=fs.readFileSync(join(__dirname,'../renderer/social.js'),'utf8');
+  const code=js.slice(js.indexOf('  let syncTicket'),js.indexOf('  // отправить своё состояние'));
+  const first={id:1}, duplicate={id:1}, second={id:2}, local={id:'f',source:'local'};
+  const S={queue:[local,first,duplicate,second],cur:second,idx:3};
+  const R={lastRev:0},room={name:'A'}, A={room};
+  const syncable=t=>t && t.source!=='local',calls=[];
+  const ctx={A,R,S,syncable,api:core.call,serverNow:()=>12000,sig:q=>q.filter(syncable).map(t=>t.id).join('|'),
+    audio:{currentSrc:'a',currentTime:0,paused:true},load:(...a)=>calls.push(['load',S.idx,...a]),
+    renderSource(){}, renderQueue(){},seekTo:x=>calls.push(['seek',x]),play:()=>calls.push(['play']),
+    toast:message=>assert.fail(message)};
+  try{
+    const apply=Function(...Object.keys(ctx),code+';return applyState')(...Object.values(ctx));
+    const st={track:{id:'1',duration:9000},queue:[first,duplicate,second],idx:1,playing:true,at:11000,pos:5000,rev:1};
+    room.state=st;
+    await apply(st);
+    assert.equal(S.queue[S.idx],duplicate);
+    assert.deepEqual(calls,[['load',2,6000,true]]);
+    S.cur=duplicate;
+    room.state={...st,rev:2,pos:2000};
+    await apply(room.state);
+    assert.deepEqual(calls.slice(1),[['seek',3],['play']]);
+    await apply(st);
+    room.state={...st,rev:3,track:second};
+    const late=apply(room.state);
+    A.room=null;
+    await late;
+    assert.equal(R.lastRev,2);
+    assert.equal(calls.length,3);
+  } finally {await core.close();}
+});

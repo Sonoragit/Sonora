@@ -238,6 +238,7 @@ pub fn handle(dir: &Path, op: &str, data: V) -> Result<V> {
         "media" => media::resolve(&data),
         "accent" => Ok(media::accent(&data)),
         "queue" => queue::apply(&data),
+        "sync" => Ok(sync::plan(&data)),
         "settingsHtml" => Ok(controls::page(&data)),
         "init" => settings::init(dir, Path::new(s(&data))),
         "resetSettings" => settings::reset(data),
