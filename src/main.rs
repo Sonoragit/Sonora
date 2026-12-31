@@ -12,6 +12,8 @@ mod discord;
 mod export;
 mod lyrics;
 mod media;
+#[cfg(all(feature = "native", target_os = "linux"))]
+mod native;
 mod playlist;
 mod providers;
 mod queue;
@@ -73,7 +75,14 @@ fn save(path: &Path, data: &V) -> Result<()> {
 }
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
-    let mode = args.next().ok_or("missing mode")?;
+    let mode = args.next();
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    let mode = mode.or_else(|| Some("player".into()));
+    let mode = mode.ok_or("missing mode")?;
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    if mode == "player" {
+        return native::run(args.map(std::path::PathBuf::from).collect());
+    }
     let dir = std::path::PathBuf::from(
         args.next()
             .or_else(|| env::var_os("DATA"))

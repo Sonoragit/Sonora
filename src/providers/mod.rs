@@ -1,4 +1,4 @@
-//! Network I/O stays on the Electron session (proxy, cookies, OAuth).
+//! Electron keeps its session. The standalone player supplies a native transport.
 //! Each provider task has at most one in-flight request. Responses are
 //! correlated independently, so a slow remote never blocks the library.
 use super::*;
@@ -6,6 +6,8 @@ use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc, Mutex};
 mod lyrics;
+#[cfg(all(feature = "native", target_os = "linux"))]
+pub(crate) mod network;
 mod soundcloud;
 mod vk;
 type Jobs = HashMap<u64, mpsc::Sender<V>>;
@@ -36,7 +38,7 @@ impl Pool {
         let data = msg["data"].take();
         let dir = dir.to_path_buf();
         std::thread::spawn(move || {
-            let client = Client { id, rx };
+            let client = Client::Bridge { id, rx };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let op = s(&data["name"]);
                 let arg = &data["arg"];
@@ -60,15 +62,23 @@ impl Pool {
         Ok(true)
     }
 }
-struct Client {
-    id: u64,
-    rx: mpsc::Receiver<V>,
+enum Client {
+    Bridge {
+        id: u64,
+        rx: mpsc::Receiver<V>,
+    },
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    Native(network::Transport),
 }
 impl Client {
     fn ask(&self, op: &str, args: V) -> Result<V> {
-        reply(&json!({"id":self.id,"request":op,"args":args}))?;
-        let mut r = self
-            .rx
+        let (id, rx) = match self {
+            Self::Bridge { id, rx } => (id, rx),
+            #[cfg(all(feature = "native", target_os = "linux"))]
+            Self::Native(net) => return net.ask(op, args),
+        };
+        reply(&json!({"id":id,"request":op,"args":args}))?;
+        let mut r = rx
             .recv_timeout(std::time::Duration::from_secs(90))
             .map_err(|_| "Сервис не ответил вовремя.")?;
         if let Some(e) = r["error"].as_str() {
