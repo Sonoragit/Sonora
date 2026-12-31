@@ -11,7 +11,7 @@
     "server": "cargo build --locked --release && node server/sonora-server.js",
     "dist": "cargo build --locked --release && electron-builder --win nsis --x64",
     "dist:portable": "cargo build --locked --release && electron-builder --win portable --x64",
-    "dist:linux": "cargo build --locked --release && electron-builder --linux AppImage tar.gz --x64 --publish never",
+    "dist:linux": "cargo build --locked --release && electron-builder --linux AppImage tar.gz --x64 --publish never --config.compression=normal",
     "smoke": "cargo build --locked --release && electron tests/electron-smoke.cjs",
     "test": "cargo test --locked && cargo build --locked --release && node --test"
   },
