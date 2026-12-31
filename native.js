@@ -43,7 +43,6 @@ module.exports = function native(mode, dir, emit = () => {}, request) {
     if (!p) return;
     pending.delete(msg.id);
     if (msg.error) return p.reject(new Error(msg.error));
-    for (const ev of msg.events || []) emit(...ev);
     p.resolve(msg.data);
   });
   async function call(op, data) {
@@ -94,3 +93,5 @@ module.exports.exportFile = async function exportFile(folder, options, chunks, c
   if (received.status === 'rejected') throw received.reason;
   return received.value;
 };
+
+module.exports.binary = binary;

@@ -1,4 +1,4 @@
-//! Private JSON-lines protocol over inherited pipes. No listening socket or shell.
+//! Desktop IPC, streaming export and the standalone or embedded HTTP server.
 use serde_json::{json, Value as V};
 use std::{
     env, fs,
@@ -73,30 +73,30 @@ fn save(path: &Path, data: &V) -> Result<()> {
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let mode = args.next().ok_or("missing mode")?;
-    let dir = std::path::PathBuf::from(args.next().ok_or("missing data directory")?);
+    let dir = std::path::PathBuf::from(
+        args.next()
+            .or_else(|| env::var_os("DATA"))
+            .unwrap_or_else(|| "sonora-data".into()),
+    );
+    if mode == "serve" || mode == "host" {
+        let host = env::var("HOST").unwrap_or_else(|_| "127.0.0.1".into());
+        let port = env::var("PORT").unwrap_or_else(|_| "8787".into()).parse()?;
+        fs::create_dir_all(&dir)?;
+        return server::http::serve(&dir, &host, port, mode == "host");
+    }
     fs::create_dir_all(&dir)?;
     if mode == "export" {
         return export::run(&dir, io::stdin().lock());
     }
-    let mut server = match mode.to_str() {
-        Some("server") => Some(server::Server::open(&dir)?),
-        Some("desktop") => None,
-        _ => return Err("unknown mode".into()),
-    };
-    let mut out = io::BufWriter::new(io::stdout());
-    let discord = server.is_none().then(discord::Discord::start);
+    if mode != "desktop" {
+        return Err("unknown mode".into());
+    }
+    let discord = discord::Discord::start();
     let providers = providers::Pool::default();
-    // File traversal and rendering have independent queues, so scanning
-    // thousands of tracks does not block the playlist or media requests.
-    let workers = server.is_none().then(|| {
-        let folder = dir.clone();
-        (
-            worker(move |paths| Ok(desktop::add_paths(&folder, paths))),
-            worker(views::render),
-        )
-    });
-    writeln!(out, "{}", json!({"ready":true}))?;
-    out.flush()?;
+    let folder = dir.clone();
+    let scan = worker(move |paths| Ok(desktop::add_paths(&folder, paths)));
+    let render = worker(views::render);
+    reply(&json!({"ready":true}))?;
     for line in io::stdin().lock().lines() {
         let line = line?;
         let mut req: V = match serde_json::from_str(&line) {
@@ -110,15 +110,15 @@ fn main() -> Result<()> {
                 continue;
             }
         };
-        if server.is_none() && providers.dispatch(&dir, &mut req)? {
+        if providers.dispatch(&dir, &mut req)? {
             continue;
         }
         let id = req["id"].take();
         let data = req["data"].take();
-        if let Some((scan, render)) = &workers {
+        {
             let queue = match s(&req["op"]) {
-                "addPaths" => Some(scan),
-                "render" => Some(render),
+                "addPaths" => Some(&scan),
+                "render" => Some(&render),
                 _ => None,
             };
             if let Some(queue) = queue {
@@ -128,21 +128,13 @@ fn main() -> Result<()> {
                 continue;
             }
         }
-        let result = if let Some(state) = server.as_mut() {
-            state.handle(s(&req["op"]), data)
+        let op = s(&req["op"]);
+        let result = if op.starts_with("discord") {
+            discord.handle(op, data)
         } else {
-            let op = s(&req["op"]);
-            if op.starts_with("discord") {
-                discord.as_ref().unwrap().handle(op, data)
-            } else {
-                desktop::handle(&dir, op, data)
-            }
+            desktop::handle(&dir, op, data)
         };
-        let mut response = response(id, result);
-        if let Some(state) = server.as_mut() {
-            response["events"] = V::Array(std::mem::take(&mut state.events));
-        }
-        reply(&response)?;
+        reply(&response(id, result))?;
     }
     Ok(())
 }

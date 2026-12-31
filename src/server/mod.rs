@@ -4,6 +4,7 @@ use super::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use subtle::ConstantTimeEq;
+pub mod http;
 mod rooms;
 
 pub struct Server {

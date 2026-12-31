@@ -3,7 +3,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const http = require('node:http');
 const {join} = require('node:path');
 const {Readable} = require('node:stream');
 const {EventEmitter} = require('node:events');
@@ -56,26 +55,41 @@ test('recover library, merge numeric and string IDs, settings and themes',async 
   } finally {await core.close();}
 });
 
-// Exercise the actual HTTP request listener with in-memory streams.
-// Only binding a TCP socket is replaced. Rust, scrypt and disk I/O are real.
+// A real Rust server on an ephemeral loopback port, with an existing Node database.
 test('HTTP + SSE, legacy scrypt, sessions, friendships, room permissions and queue deltas',async t=>{
   const dataDir=temp(t);
   const old={id:'legacy',login:'old',name:'Old',salt:'010203',friends:[],inReq:[],outReq:[],showcase:[]};
   old.hash=crypto.scryptSync('test-123',old.salt,64).toString('hex');
   fs.writeFileSync(join(dataDir,'db.json'),JSON.stringify({users:{legacy:old},sessions:{}}));
-  t.mock.method(http.Server.prototype,'listen',function(port,host,ready){ready();return this;});
-  t.mock.method(http.Server.prototype,'address',()=>({port:8787}));
-  let srv=await start({dataDir});
+  let srv=await start({dataDir,port:0});
   try {
     const api=async(method,url,token,body,code=200)=>{
-      const req=Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
-      Object.assign(req,{method,url,socket:{remoteAddress:'local'},headers:{authorization:token?'Bearer '+token:''}});
-      const res=Object.assign(new EventEmitter(),{frames:[],setHeader(){},writeHead(c){this.code=c;},
-        write(line){this.frames.push(line);},end(data){this.data=data;this.emit('close');}});
-      await srv.server.listeners('request')[0](req,res);
-      assert.equal(res.code,code,url+' '+String(res.data).slice(0,130));
-      if(!res.data)return res;
-      return JSON.parse(res.data).data;
+      const response=await fetch('http://127.0.0.1:'+srv.port+url,{
+        method,headers:token?{Authorization:'Bearer '+token}:{},
+        body:body===undefined ? undefined : JSON.stringify(body),signal:AbortSignal.timeout(15000)
+      });
+      assert.equal(response.status,code,url);
+      if (url==='/events') {
+        const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let pending='';
+        return async name=>{
+          for (;;) {
+            const end=pending.indexOf('\n\n');
+            if(end>=0){
+              const frame=pending.slice(0,end);
+              pending=pending.slice(end+2);
+              if(frame.includes('event: '+name+'\n')) return JSON.parse(frame.split('\n').find(l=>l.startsWith('data: ')).slice(6));
+              continue;
+            }
+            const {done,value}=await reader.read();
+            if(done){if(!name)return null;throw Error('Missing SSE event '+name);}
+            pending+=value;
+          }
+        };
+      }
+      const result=await response.json();
+      assert.equal(result.ok,code===200);
+      return result.data;
     };
     const register=(login)=>api('POST','/auth/register','',{login,password:'test-123'});
     const a=await api('POST','/auth/login','',{login:'old',password:'test-123'});
@@ -83,14 +97,15 @@ test('HTTP + SSE, legacy scrypt, sessions, friendships, room permissions and que
     const b=await register('second'), c=await register('third');
     assert.equal((await api('GET','/ping')).users,3);
     const stream=await api('GET','/events',b.token);
-    assert.match(stream.frames[0],/event: hello/);
+    assert.equal((await stream('hello')).me.id,b.user.id);
+    await assert.rejects(start({dataDir:temp(t),port:srv.port}),{code:'EADDRINUSE'});
     await api('PATCH','/me',a.token,{name:'Слушатель',showcase:[{id:123,path:'private'}]});
     const user=await api('GET','/users/legacy',b.token);
     assert.equal(user.name,'Слушатель');assert.deepEqual(user.showcase,[{id:'123'}]);
     assert.equal(user.hash,undefined);
     assert.equal((await api('GET','/users/search?q=old',b.token))[0].id,'legacy');
     await api('POST','/friends/request',a.token,{id:b.user.id});
-    assert.match(stream.frames.at(-1),/event: friends/);
+    assert.equal((await stream('friends')).from.id,a.user.id);
     await api('POST','/friends/accept',b.token,{id:a.user.id});
     assert.equal((await api('GET','/friends',a.token)).friends[0].id,b.user.id);
     const room=await api('POST','/rooms',a.token,{open:false});
@@ -101,8 +116,10 @@ test('HTTP + SSE, legacy scrypt, sessions, friendships, room permissions and que
     await api('POST',path+'/state',b.token,{playing:true},403);
     await api('POST',path+'/state',a.token,{queue:[{id:'1'}]});
     await api('POST',path+'/state',a.token,{playing:true,pos:30});
-    assert.match(stream.frames.at(-1),/event: roomState/);
-    assert.doesNotMatch(stream.frames.at(-1),/"queue"/);
+    assert.equal((await stream('roomState')).state.queue.length,1);
+    const delta=await stream('roomState');
+    assert.equal(delta.state.rev,2);
+    assert.equal(delta.state.queue,undefined);
     const state=(await api('GET','/rooms/current',b.token)).state;
     assert.equal(state.rev,2);assert.equal(state.qrev,1);assert.equal(state.queue.length,1);
     await api('POST',path+'/chat',b.token,{text:'hello'});
@@ -110,8 +127,11 @@ test('HTTP + SSE, legacy scrypt, sessions, friendships, room permissions and que
     assert.equal((await api('GET','/rooms/current',b.token)).host,b.user.id);
     await api('POST','/me/password',a.token,{old:'test-123',password:'test-456'});
     await api('POST','/auth/logout',b.token,{});
+    assert.equal(await stream(null),null);
+    const updated=JSON.parse(fs.readFileSync(join(dataDir,'db.json'))).users.legacy;
+    assert.equal(crypto.scryptSync('test-456',updated.salt,64).toString('hex'),updated.hash);
     await srv.close();
-    srv=await start({dataDir});
+    srv=await start({dataDir,port:0});
     await api('GET','/me',b.token,undefined,401);
     assert.equal((await api('GET','/me',a.token)).name,'Слушатель');
     await api('POST','/auth/login','',{login:'old',password:'test-456'});
@@ -389,4 +409,29 @@ test('room sync preserves duplicate positions and drops delayed events after lea
     assert.equal(R.lastRev,2);
     assert.equal(calls.length,3);
   } finally {await core.close();}
+});
+
+test('standalone binary serves HTTP without a parent pipe and limits request bodies',async t=>{
+  const dir=temp(t);
+  const srv=require('node:child_process').spawn(native.binary,['serve'],{
+    stdio:['ignore','pipe','inherit'],env:{...process.env,PORT:'0',HOST:'127.0.0.1',DATA:dir}
+  });
+  const closed=new Promise(resolve=>srv.once('close',resolve));
+  try{
+    const reader=require('node:readline').createInterface({input:srv.stdout});
+    const {value}=await reader[Symbol.asyncIterator]().next();
+    const base='http://127.0.0.1:'+JSON.parse(value).port;
+    const ping=await fetch(base+'/ping');
+    assert.equal((await ping.json()).data.name,'sonora-server');
+    assert.equal(ping.headers.get('cache-control'),'no-store');
+    const preflight=await fetch(base+'/auth/register',{method:'OPTIONS'});
+    assert.equal(preflight.status,204);
+    assert.match(preflight.headers.get('access-control-allow-headers'),/Authorization/);
+    const post=body=>fetch(base+'/auth/register',{method:'POST',body});
+    assert.equal((await post('[]')).status,400);
+    assert.equal((await post('{')).status,400);
+    assert.equal((await post(' '.repeat(4194305))).status,413);
+    assert.equal((await fetch(base+'/me')).status,401);
+    assert.equal((await fetch(base+'/ping')).status,200);
+  } finally {srv.kill();await closed;}
 });

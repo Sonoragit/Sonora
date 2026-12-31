@@ -11,20 +11,14 @@ DATA=/var/lib/sonora
 PORT=8787
 
 [ "$(id -u)" = 0 ] || { echo "Запусти через sudo"; exit 1; }
-[ -f "$SRC/server/sonora-server.js" ] || { echo "Не найден server/sonora-server.js рядом со скриптом"; exit 1; }
-
-echo "==> Node.js"
-if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then
+if ! command -v curl >/dev/null; then
   apt-get update -y
-  apt-get install -y ca-certificates curl gnupg
-  curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-  apt-get install -y nodejs
+  apt-get install -y ca-certificates curl
 fi
-node -v
 
 echo "==> Файлы сервера"
 id sonora >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin sonora
-mkdir -p "$APP/server" "$DATA"
+mkdir -p "$APP" "$DATA"
 bash "$SRC/server-kit/install-core.sh"
 chown -R sonora:sonora "$DATA"
 
@@ -44,7 +38,7 @@ Environment=PORT=$PORT
 Environment=HOST=$HOSTBIND
 Environment=DATA=$DATA
 Environment=TRUST_PROXY=$TRUST
-ExecStart=$(command -v node) $APP/server/sonora-server.js
+ExecStart=$APP/sonora-core serve
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
