@@ -12,7 +12,7 @@
      scp -r Sonora root@IP_СЕРВЕРА:/root/
 3. Установи Rust stable и компоновщик C (build-essential). Зайди на сервер (ssh root@IP_СЕРВЕРА) и запусти:
      cd /root/Sonora
-     cargo build --release
+     cargo build --release --locked
      sudo bash server-kit/install-ubuntu.sh
    Скрипт поставит Node.js, создаст службу с автозапуском и выведет адрес, например
      http://203.0.113.5:8787
@@ -28,7 +28,7 @@
 Полезное:
    journalctl -u sonora -f            — логи
    systemctl restart sonora           — перезапуск
-   cargo build --release && sudo bash server-kit/update-server.sh — обновить сервер (делает резервную копию db.json)
+   cargo build --release --locked && sudo bash server-kit/update-server.sh — обновить сервер (делает резервную копию db.json)
    /var/lib/sonora/db.json            — все данные; копируй его для бэкапа
 
 ВАРИАНТ B — Docker (если на сервере уже есть Docker)
