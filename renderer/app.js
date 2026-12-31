@@ -130,7 +130,7 @@ async function view(box,request,commit,suffix='',symbols=ICON) {
     const reply=await task;
     if (revisions.get(box)!==ticket) return false;
     box.innerHTML=viewMarkup(reply,symbols)+suffix;
-    if (commit) commit();
+    if (commit) commit(reply);
     return true;
   } catch(e) {
     if (revisions.get(box)===ticket) toast(e.message,true);
@@ -423,7 +423,7 @@ async function settingsButton(action) {
       case 'export': if (await api('exportLibrary')) toast('Библиотека сохранена'); break;
       case 'import': {
         const lib = await api('importLibrary');
-        if (lib) { S.lib = lib; renderSide(); toast('Библиотека импортирована'); }
+        if (lib) { invalidateFiles(); S.lib = lib; renderSide(); toast('Библиотека импортирована'); }
         break;
       }
       case 'recent': localStorage.removeItem('recent'); renderRecent(); toast('История очищена'); break;
@@ -915,7 +915,7 @@ const ACT = {toggle: togglePlay, next: () => next(false), prev, shuffle: toggleS
 document.addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b && ACT[b.dataset.p]) ACT[b.dataset.p](); });
 ACT.trim = () => {
   window.sd.trim && window.sd.trim();
-  if (vc) vc.clearRect(0, 0, vc.width, vc.height);
+  if (vx) vx.clearRect(0, 0, vc.width, vc.height);
 };
 window.sd.on('cmd', c => ACT[c] && ACT[c]());
 window.sd.on('discord', d => {
@@ -1401,19 +1401,23 @@ function openCss() {
 
 /* ---------- мои файлы ---------- */
 const filesMeta = () => ({id: 'files', kind: 'files', title: 'Мои файлы', author: '', artwork: '', key: 'files'});
+// Keep the full file metadata in the Rust render worker between keystrokes.
+// Only acknowledge a snapshot after the corresponding view was committed.
+let fileRevision=0, indexedFiles=null;
+function invalidateFiles() { indexedFiles=null; fileRevision++; }
 function renderFiles() {
-  const q = ($('#filesFilter').value || '').toLowerCase().trim(), sort = $('#filesSort').value;
-  let a = S.lib.files.slice();
-  if (q) a = a.filter(t => [t.title, t.artist, t.album, t.genre, t.year].join(' ').toLowerCase().includes(q));
-  const c = (x, y) => String(x || '').localeCompare(String(y || ''), 'ru', {numeric: true, sensitivity: 'base'});
-  const by = {added: (x, y) => (y.added || 0) - (x.added || 0), title: (x, y) => c(x.title, y.title), artist: (x, y) => c(x.artist, y.artist) || c(x.album, y.album) || c(x.title, y.title),
-    album: (x, y) => c(x.album, y.album) || c(x.title, y.title), duration: (x, y) => (y.duration || 0) - (x.duration || 0)};
-  a.sort(by[sort] || by.added);
-  const total = S.lib.files.reduce((s, t) => s + (t.duration || 0), 0);
-  $('#filesInfo').textContent = S.lib.files.length ? `${plural(S.lib.files.length, 'трек', 'трека', 'треков')} · ${fmt(total)}` : '';
-  const box=$('#filesList');
-  if (a.length) return trackView(box,'files',a,filesMeta());
-  replaceView(box,S.lib.files.length ? empty('Ничего не найдено') : empty('Добавь свою музыку: кнопка «Добавить файлы», папка целиком или просто перетащи файлы в окно.', ICON.file));
+  const files=S.lib.files, revision=fileRevision, current=curId(), liked=S.lib.liked.map(t=>t.id);
+  const request={view:'files',key:'files',sort:$('#filesSort').value,query:$('#filesFilter').value,
+    revision,current,liked,tracks:indexedFiles===files ? undefined : files};
+  return view($('#filesList'),request,({order,info})=>{
+    if (files!==S.lib.files) return;
+    if (revision===fileRevision) indexedFiles=files;
+    S.lists.files=order.map(i=>files[i]);
+    S.meta.files=filesMeta();
+    $('#filesInfo').textContent=info;
+    if (current!==curId()) markPlaying();
+    if (liked.length!==S.lib.liked.length) refreshLists();
+  });
 }
 $('#filesFilter').oninput = renderFiles;
 $('#filesSort').onchange = () => { localStorage.filesSort = $('#filesSort').value; renderFiles(); };
@@ -1429,12 +1433,15 @@ async function addFiles(mode) {
   } catch (e) { toast(e.message, true); }
 }
 function addTracksToFiles(tracks, play) {
-  const byId = new Map(S.lib.files.map(t => [t.id, t])); let added = 0; const res = [];
+  invalidateFiles();
+  const byId = new Map(S.lib.files.map(t => [t.id, t])); const fresh = [], res = [];
   for (const t of tracks) {
     const old = byId.get(t.id);
     if (old) { Object.assign(old, {src: t.src, path: t.path}); res.push(old); continue; }
-    S.lib.files.unshift(t); byId.set(t.id, t); res.push(t); added++;
+    fresh.push(t); byId.set(t.id, t); res.push(t);
   }
+  const added = fresh.length;
+  S.lib.files = fresh.reverse().concat(S.lib.files);
   saveLib();
   toast(added ? `Добавлено в «Мои файлы»: ${plural(added, 'трек', 'трека', 'треков')}` : 'Эти файлы уже есть в «Мои файлы»');
   if (S.view === 'files') renderFiles(); else if (!play) show('files');
@@ -1458,6 +1465,7 @@ function probeDurations(items) {
   });
 }
 function updateTrackEverywhere(id, patch, quiet) {
+  invalidateFiles();
   const seen = new Set();
   const fix = arr => (arr || []).forEach(t => { if (t && t.id === id && !seen.has(t)) { seen.add(t); Object.assign(t, patch); } });
   fix(S.lib.files); fix(S.lib.liked); S.lib.local.forEach(p => fix(p.tracks)); S.lib.playlists.forEach(p => fix(p.tracks));
@@ -1483,6 +1491,7 @@ async function changeCover(t) {
   try { const url = await api('pickCover'); if (url) { updateTrackEverywhere(t.id, {artwork: url}); toast('Обложка обновлена'); } } catch (e) { toast(e.message, true); }
 }
 function removeFiles(ids) {
+  invalidateFiles();
   const set = new Set(ids); S.lib.files = S.lib.files.filter(t => !set.has(t.id)); saveLib(); renderFiles();
   toast(ids.length > 1 ? `Убрано: ${ids.length}` : 'Убрано из «Мои файлы» (файл на диске остался)');
 }

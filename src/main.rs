@@ -96,8 +96,8 @@ fn main() -> Result<()> {
     let mut social = None;
     let providers = providers::Pool::default();
     let folder = dir.clone();
-    let scan = worker(move |paths| Ok(desktop::add_paths(&folder, paths)));
-    let render = worker(views::render);
+    let scan = worker(move |paths| Ok(desktop::add_paths(&folder, &paths)));
+    let render = worker(views::renderer());
     reply(&json!({"ready":true}))?;
     for line in io::stdin().lock().lines() {
         let line = line?;
@@ -160,12 +160,12 @@ fn response(id: V, result: Result<V>) -> V {
 }
 
 fn worker(
-    job: impl Fn(&V) -> Result<V> + Send + std::panic::RefUnwindSafe + 'static,
+    mut job: impl FnMut(V) -> Result<V> + Send + 'static,
 ) -> std::sync::mpsc::SyncSender<(V, V)> {
     let (tx, rx) = std::sync::mpsc::sync_channel(8);
     std::thread::spawn(move || {
         for (id, data) in rx {
-            let result = std::panic::catch_unwind(|| job(&data))
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(data)))
                 .unwrap_or_else(|_| Err("Ошибка обработки данных".into()));
             if reply(&response(id, result)).is_err() {
                 break;

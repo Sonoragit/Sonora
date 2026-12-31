@@ -50,6 +50,13 @@ async function exercise(file,base) {
   // Exercise the actual renderer handlers instead of substituting an audio mock.
   addTracksToFiles([track],false);
   await until(()=>select('#filesList .track [data-act=play]'),'render files');
+  const filter=select('#filesFilter');
+  filter.value='нет такого файла';
+  filter.dispatchEvent(new Event('input'));
+  await until(()=>select('#filesList .empty') && S.lists.files.length===0,'no matching files');
+  filter.value='ТИШИНА';
+  filter.dispatchEvent(new Event('input'));
+  await until(()=>select('#filesList .track [data-act=play]') && S.lists.files[0]===track,'cached file index');
   select('#filesList .track [data-act=play]').click();
   await until(()=>audio.readyState>=2 && audio.currentTime>0 && !audio.paused,'PCM playback');
   audio.pause();

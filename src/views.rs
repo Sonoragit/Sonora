@@ -1,6 +1,7 @@
 //! Build views without repeating the full track template or SVGs in IPC.
 //! Only fixed markup is trusted. All user fields are escaped before assembly.
 use super::*;
+mod files;
 mod social;
 use controls::escape;
 use std::collections::HashSet;
@@ -98,12 +99,14 @@ fn empty(text: &str, icon: &str) -> String {
     format!(r#"<div class="empty"><!--i:{icon}--><div>{text}</div></div>"#)
 }
 fn rows(data: &V, queue: bool) -> V {
-    let tracks = list(&data["tracks"]);
+    row_set(data, queue, list(&data["tracks"]).iter())
+}
+fn row_set<'a>(data: &V, queue: bool, tracks: impl ExactSizeIterator<Item = &'a V>) -> V {
     let key = esc(&data["key"]);
     let index = data["idx"].as_i64().unwrap_or(-1);
     let liked = list(&data["liked"]).iter().collect::<HashSet<_>>();
     let mut rows = Vec::with_capacity(tracks.len());
-    for (i, t) in tracks.iter().enumerate() {
+    for (i, t) in tracks.enumerate() {
         let source = s(&t["source"]);
         let mut badges = match source {
             "local" => r#"<span class="tag src">ФАЙЛ</span>"#,
@@ -452,7 +455,17 @@ fn downloads(data: &V) -> String {
     }
     html
 }
-pub fn render(data: &V) -> Result<V> {
+pub fn renderer() -> impl FnMut(V) -> Result<V> {
+    let mut files = files::Files::default();
+    move |data| {
+        if data["view"] == "files" {
+            files.render(data)
+        } else {
+            render(&data)
+        }
+    }
+}
+fn render(data: &V) -> Result<V> {
     let html = match s(&data["view"]) {
         name @ ("profile" | "friends" | "room" | "people") => social::render(name, data)?,
         "playlist" => return Ok(playlist(data)),
