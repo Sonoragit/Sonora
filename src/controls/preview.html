@@ -1,0 +1,25 @@
+{% macro rows(n) %}{% for i in range(n) %}<i class="r{% if loop.first %} on{% endif %}"><u></u><s></s><em></em></i>{% endfor %}{% endmacro %}
+{% macro buttons(n) %}{% for i in range(n) %}<i class="{% if loop.first %}on{% endif %}"></i>{% endfor %}{% endmacro %}
+{% macro art(track) %}{% if track and track.artwork %}<img src="{{ track.artwork }}" alt="">{% endif %}{% endmacro %}
+{% set title = track.title if track else 'Название трека' %}
+{% set artist = track.artist if track else 'Исполнитель' %}
+<div class="uicards">
+{% for val, lab, desc in modes %}
+<button class="uicard{% if ui == val %} on{% endif %}" data-set="ui" data-type="seg" data-val="{{ val }}">
+  <span class="uiprev {{ val }}">{% if val == 'sonora' %}<span class="m-bg">{{ art(track) }}</span>{% endif %}<span class="m-tb"><i></i><i></i><i></i></span>
+    {% if val == 'classic' %}<span class="m-rail">{{ buttons(6) }}</span>
+    <span class="m-body"><span class="m-top"><span class="m-cover">{{ art(track) }}</span>
+      <span class="m-right"><span class="m-pill"><i></i>{{ artist }}</span><b class="m-title">{{ title }}</b><span class="m-sub">@{{ artist }}</span>
+        <span class="m-prog"><i></i></span><span class="m-card m-ctl"><i></i><i></i><i class="pl"></i><i></i><i></i></span><span class="m-card m-vol"><i></i></span></span></span>
+      <span class="m-card m-queue"><span class="m-qh"><b>Очередь</b><em></em><em></em></span>{{ rows(3) }}</span></span>
+    {% elif val == 'compact' %}<span class="m-rail">{{ buttons(7) }}</span>
+    <span class="m-body"><span class="m-top"><span class="m-cover">{{ art(track) }}</span><span class="m-right"><b class="m-title">{{ title }}</b><span class="m-sub">{{ artist }}</span><span class="m-prog"><i></i></span></span></span>
+      <span class="m-list">{{ rows(6) }}</span></span><span class="m-bar"><i></i><i class="pl"></i><i></i></span>
+    {% else %}<span class="m-side"><b></b>{{ buttons(5) }}<b></b><i></i><i></i></span>
+    <span class="m-body"><span class="m-top"><span class="m-cover">{{ art(track) }}</span><span class="m-right"><span class="m-pill"><i></i>SoundCloud</span><b class="m-title">{{ title }}</b><span class="m-sub">{{ artist }}</span>
+      <span class="m-prog"><i></i></span><span class="m-ctl"><i></i><i></i><i class="pl"></i><i></i><i></i></span></span></span>
+      <span class="m-list">{{ rows(3) }}</span></span>
+    {% endif %}
+  </span><b>{{ lab }}</b><small>{{ desc }}</small></button>
+{% endfor %}
+</div>

@@ -1,0 +1,22 @@
+{% if not account %}
+<div class="set-row"><div class="lbl"><b>Загрузка…</b></div></div>
+{% else %}
+{% set me=account.me %}{% set h=account.host %}
+<div class="acc-set">
+  <div class="set-row"><div class="lbl"><b>Аккаунт</b><span>{% if me %}Вход выполнен как @{{ me.login }}{% else %}Нужен для профиля, друзей и совместного прослушивания{% endif %}</span></div>
+    <div class="ctl">{% if me %}<span class="vkuser"><!--i:avatar-->{{ me.name }}</span><button class="ghost" data-acc="profile">Профиль</button><button class="ghost" data-acc="password">Сменить пароль</button><button class="ghost" data-acc="logout">Выйти</button>
+    {% else %}<button class="btn" data-acc="login">Войти</button><button class="ghost" data-acc="register">Создать аккаунт</button>{% endif %}</div></div>
+  <div class="set-row"><div class="lbl"><b>Сервер</b><span>Где хранятся аккаунты и комнаты. У тебя и у друзей должен быть указан один и тот же сервер</span></div>
+    <div class="ctl">{% if me %}{% if account.connected %}<span class="dstat ok"><i></i>Подключено</span>{% else %}<span class="dstat wait"><i></i>Подключаюсь…</span>{% endif %}{% endif %}<span class="mono">{{ account.server|replace("https://","")|replace("http://","") }}</span><button class="ghost" data-acc="server">Изменить</button></div></div>
+  <div class="set-row"><div class="lbl"><b>Сервер на этом компьютере</b><span>{% if h.error %}<span class="bad-t">{{ h.error }}</span>{% elif h.on %}Запущен на порту {{ h.port }}{% else %}Выключен — Sonora подключается только к внешнему серверу{% endif %}</span></div>
+    <div class="ctl"><button class="toggle{% if h.enabled %} on{% endif %}" data-acc="host"></button></div></div>
+  <div class="set-row" style="{% if not h.enabled %}opacity:.45;pointer-events:none{% endif %}"><div class="lbl"><b>Пускать друзей по сети</b><span>Друзья из той же Wi-Fi/локальной сети (или через VPN вроде Radmin/ZeroTier) смогут подключиться к твоему серверу. Windows может спросить разрешение брандмауэра</span></div>
+    <div class="ctl"><button class="toggle{% if h.share %} on{% endif %}" data-acc="share"></button></div></div>
+  {% if h.on and h.share %}
+  <div class="set-row"><div class="lbl"><b>Адрес для друзей</b><span>Друзья вводят его в «Сервер → Изменить» на экране входа</span></div>
+    <div class="ctl acc-addrs">{% for a in h.addrs %}<button class="code-chip" data-copy="{{ a }}" title="Скопировать">{{ a|replace("http://","") }}<!--i:copy--></button>{% else %}<span class="muted small">Сеть не найдена</span>{% endfor %}</div></div>
+  {% endif %}
+  <div class="set-row"><div class="lbl"><b>Порт сервера</b><span>Меняй, только если 8787 занят</span></div>
+    <div class="ctl"><input class="field" style="width:110px" data-acc-port value="{{ h.port }}" inputmode="numeric"></div></div>
+</div>
+{% endif %}

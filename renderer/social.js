@@ -778,26 +778,14 @@
   }
 
   /* ---------- настройки → «Аккаунт и друзья» ---------- */
-  function settingsHtml() {
-    const i = A.info;
-    if (!i) return '<div class="set-row"><div class="lbl"><b>Загрузка…</b></div></div>';
-    const me = logged() ? A.me : null, h = i.host;
-    const connTxt = !me ? '' : A.conn === 'on' ? '<span class="dstat ok"><i></i>Подключено</span>' : '<span class="dstat wait"><i></i>Подключаюсь…</span>';
-    return `<div class="acc-set">
-      <div class="set-row"><div class="lbl"><b>Аккаунт</b><span>${me ? `Вход выполнен как @${esc(me.login)}` : 'Нужен для профиля, друзей и совместного прослушивания'}</span></div>
-        <div class="ctl">${me ? `<span class="vkuser">${av(me, 'xs')}${esc(me.name)}</span><button class="ghost" data-acc="profile">Профиль</button><button class="ghost" data-acc="password">Сменить пароль</button><button class="ghost" data-acc="logout">Выйти</button>`
-          : '<button class="btn" data-acc="login">Войти</button><button class="ghost" data-acc="register">Создать аккаунт</button>'}</div></div>
-      <div class="set-row"><div class="lbl"><b>Сервер</b><span>Где хранятся аккаунты и комнаты. У тебя и у друзей должен быть указан один и тот же сервер</span></div>
-        <div class="ctl">${connTxt}<span class="mono">${esc(i.server.replace(/^https?:\/\//, ''))}</span><button class="ghost" data-acc="server">Изменить</button></div></div>
-      <div class="set-row"><div class="lbl"><b>Сервер на этом компьютере</b><span>${h.error ? `<span class="bad-t">${esc(h.error)}</span>` : h.on ? `Запущен на порту ${h.port}` : 'Выключен — Sonora подключается только к внешнему серверу'}</span></div>
-        <div class="ctl"><button class="toggle${h.enabled ? ' on' : ''}" data-acc="host"></button></div></div>
-      <div class="set-row" style="${h.enabled ? '' : 'opacity:.45;pointer-events:none'}"><div class="lbl"><b>Пускать друзей по сети</b><span>Друзья из той же Wi-Fi/локальной сети (или через VPN вроде Radmin/ZeroTier) смогут подключиться к твоему серверу. Windows может спросить разрешение брандмауэра</span></div>
-        <div class="ctl"><button class="toggle${h.share ? ' on' : ''}" data-acc="share"></button></div></div>
-      ${h.on && h.share ? `<div class="set-row"><div class="lbl"><b>Адрес для друзей</b><span>Друзья вводят его в «Сервер → Изменить» на экране входа</span></div>
-        <div class="ctl acc-addrs">${h.addrs.length ? h.addrs.map(a => `<button class="code-chip" data-copy="${esc(a)}" title="Скопировать">${esc(a.replace(/^http:\/\//, ''))}${SVG.copy}</button>`).join('') : '<span class="muted small">Сеть не найдена</span>'}</div></div>` : ''}
-      <div class="set-row"><div class="lbl"><b>Порт сервера</b><span>Меняй, только если 8787 занят</span></div>
-        <div class="ctl"><input class="field" style="width:110px" data-acc-port value="${h.port}" inputmode="numeric"></div></div>
-    </div>`;
+  function settingsData() {
+    if (!A.info) return {};
+    const me=logged() ? A.me : null;
+    const {host,server}=A.info;
+    return {
+      account:{host,server,connected:A.conn==='on',me:me && {login:me.login,name:me.name}},
+      symbols:{copy:SVG.copy,avatar:me ? av(me,'xs') : ''}
+    };
   }
   async function settingsAction(act) {
     if (act === 'login' || act === 'register') return showAuth(act);
@@ -885,7 +873,7 @@
       if (quiet()) { R.qsig = sig(S.queue); return; }
       if (sig(S.queue) !== R.qsig && canControl()) broadcast(true);
     },
-    settingsHtml,
+    settingsData,
     openProfile,
   };
 })();

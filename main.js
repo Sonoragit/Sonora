@@ -148,6 +148,7 @@ H.parseList = text => core.call('parseList',text);
 H.queue = data => core.call('queue',data);
 H.sync = data => core.call('sync',data);
 H.settingsHtml = data => core.call('settingsHtml',data);
+H.theme = data => core.call('theme',{...data,settings:H.getSettings()});
 H.render = data => core.call('render',data);
 H.waveform = async (url) => {
   if (!/^https:\/\/waves?\.sndcdn\.com\//.test(url || '')) return [];

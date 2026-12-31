@@ -71,6 +71,11 @@ async function exercise(file,base) {
   await until(()=>select('#libraryBody .track')?.textContent.includes('Тишина'),'playlist');
   select('nav [data-view=settings]').click();
   await until(()=>select('#settingsBody [data-set]'),'settings');
+  await until(()=>select('[data-tcard="preset:5"]') && select('.uicard.on'),'appearance options');
+  select('[data-tcard="preset:5"]').click();
+  await until(()=>document.body.dataset.theme==='amoled' && select('[data-set="theme"]')?.value==='amoled','apply preset');
+  const snapshot=await window.sd.call('theme',{kind:'save',name:'Тест'});
+  if(!snapshot.ok || snapshot.data.values.theme!=='amoled' || 'vkToken' in snapshot.data.values) throw Error('theme data');
   const setup=await window.sd.call('accSetServer',base);
   if (!setup.ok || setup.data.server!==base) throw Error('isolated server setup failed');
   await until(()=>select('#settingsBody [data-acc=login]'),'account controls');

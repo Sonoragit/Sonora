@@ -307,14 +307,10 @@ const DSTAT = {
   on: ['ok', 'Подключено'], off: ['', 'Выключено'], reconnect: ['wait', 'Переподключаюсь…'],
   nodiscord: ['wait', 'Discord не запущен — подключусь, когда откроешь'], badid: ['bad', 'Discord отклонил ID приложения — проверь его'],
 };
-const UI_KINDS = [
-  ['sonora', 'Sonora', 'Современный: фон из обложки, плавающая панель, мягкие эффекты'],
-  ['classic', 'Классический', 'Минималистичный: спокойный тёплый фон, обложка слева, название по центру и аккуратные карточки'],
-  ['compact', 'Компактный', 'Узкое меню, мелкая обложка и плотные списки — для маленьких окон'],
-];
-const KEYS = [['Пробел', 'Пауза / играть'], ['← / →', 'Перемотка'], ['Shift + ← / →', 'Предыдущий / следующий трек'], ['N / P', 'Следующий / предыдущий'],
-  ['↑ / ↓', 'Громкость'], ['M', 'Без звука'], ['L', 'В избранное'], ['S', 'Перемешать'], ['R', 'Режим повтора'],
-  ['Ctrl + F или /', 'Поиск'], ['Ctrl + 1…7', 'Вкладки'], ['Ctrl + M', 'Мини-плеер'], ['Esc', 'Закрыть меню']];
+function discordLabel({status,user}) {
+  const [css,label]=DSTAT[status] || DSTAT.off;
+  return {class:css,text:label+(status==='on' && user ? ' · '+user : '')};
+}
 
 function setSetting(k, v, quiet) {
   S.set[k] = v; applySettings();
@@ -359,53 +355,17 @@ function applySettings() {
   applyEQ(); renderChips();
 }
 
-// живые мини-макеты режимов интерфейса для настроек: показывают, как будет выглядеть окно
-function uiPreview(kind) {
-  const art = S.cur && S.cur.artwork ? `<img src="${esc(S.cur.artwork)}" alt="">` : '';
-  const title = esc(S.cur ? S.cur.title : 'Название трека'), artist = esc(S.cur ? S.cur.artist : 'Исполнитель');
-  const rows = n => Array.from({length: n}, (_, i) => `<i class="r${i === 0 ? ' on' : ''}"><u></u><s></s><em></em></i>`).join('');
-  const rail = n => `<span class="m-rail">${Array.from({length: n}, (_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</span>`;
-  if (kind === 'classic') return `<span class="uiprev classic"><span class="m-tb"><i></i><i></i><i></i></span>${rail(6)}
-    <span class="m-body"><span class="m-top"><span class="m-cover">${art}</span>
-      <span class="m-right"><span class="m-pill"><i></i>${artist}</span><b class="m-title">${title}</b><span class="m-sub">@${artist}</span>
-        <span class="m-prog"><i></i></span><span class="m-card m-ctl"><i></i><i></i><i class="pl"></i><i></i><i></i></span><span class="m-card m-vol"><i></i></span></span></span>
-      <span class="m-card m-queue"><span class="m-qh"><b>Очередь</b><em></em><em></em></span>${rows(3)}</span></span></span>`;
-  if (kind === 'compact') return `<span class="uiprev compact"><span class="m-tb"><i></i><i></i><i></i></span>${rail(7)}
-    <span class="m-body"><span class="m-top"><span class="m-cover">${art}</span><span class="m-right"><b class="m-title">${title}</b><span class="m-sub">${artist}</span><span class="m-prog"><i></i></span></span></span>
-      <span class="m-list">${rows(6)}</span></span><span class="m-bar"><i></i><i class="pl"></i><i></i></span></span>`;
-  return `<span class="uiprev sonora"><span class="m-bg">${art}</span><span class="m-tb"><i></i><i></i><i></i></span>
-    <span class="m-side"><b></b>${Array.from({length: 5}, (_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}<b></b><i></i><i></i></span>
-    <span class="m-body"><span class="m-top"><span class="m-cover">${art}</span><span class="m-right"><span class="m-pill"><i></i>SoundCloud</span><b class="m-title">${title}</b><span class="m-sub">${artist}</span>
-      <span class="m-prog"><i></i></span><span class="m-ctl"><i></i><i></i><i class="pl"></i><i></i><i></i></span></span></span>
-      <span class="m-list">${rows(3)}</span></span></span>`;
-}
-
 let settingsRevision = 0;
 async function renderSettings(keepScroll) {
   const revision = ++settingsRevision;
-  const s = S.set;
-  const ctl = it => {
-    const v = s[it.k];
-    if (it.t === 'kcolor') return `<input type="color" value="${esc(v || curColor(it.k))}" data-set="${it.k}" data-type="kpicker">${v ? `<button class="ghost sm" data-reset="${it.k}">Сбросить</button>` : ''}`;
-    if (it.t === 'ccolors') return `<div class="ccolors">${CCOLORS.map(([k, lab]) => `<label><input type="color" value="${esc(s[k] || curColor(k))}" data-set="${k}" data-type="kpicker"><span>${lab}</span></label>`).join('')}</div>`;
-    if (it.t === 'gradpick') { const g = gradList(); return `<div class="gradpick"><span class="gprev" style="background:linear-gradient(90deg,${g.join(',')})"></span>${g.map((c, j) => `<input type="color" value="${esc(c)}" data-grad="${j}" title="Цвет ${j + 1}">`).join('')}${g.length < 5 ? '<button class="ghost sm" data-gradop="add" title="Добавить цвет">+</button>' : ''}${g.length > 2 ? '<button class="ghost sm" data-gradop="del" title="Убрать цвет">−</button>' : ''}<button class="ghost sm" data-gradop="rnd" title="Случайные цвета">🎲</button></div>`; }
-    if (it.t === 'dstatus') { const d = DSTAT[S.discord.status] || DSTAT.off; return `<span class="dstat ${d[0]}"><i></i>${esc(d[1] + (S.discord.status === 'on' && S.discord.user ? ' · ' + S.discord.user : ''))}</span>`; }
-    if (it.t === 'uicards') return `<div class="uicards">${UI_KINDS.map(([val, lab, desc]) => `<button class="uicard${v === val ? ' on' : ''}" data-set="ui" data-type="seg" data-val="${val}">${uiPreview(val)}<b>${esc(lab)}</b><small>${esc(desc)}</small></button>`).join('')}</div>`;
-    if (it.t === 'presets') return `<div class="themes">${PRESETS.map((p, j) => themeCard(p, 'preset', j)).join('')}</div>`;
-    if (it.t === 'mythemes') return `<div class="themes">${(s.userThemes || []).map((p, j) => themeCard(p, 'user', j)).join('')}</div><div class="row-btns tight"><button class="ghost" data-theme-op="save">Сохранить текущий</button><button class="ghost" data-theme-op="import">Импорт…</button></div>`;
-  };
-  const slots = {
-    keys: `<div class="keys">${KEYS.map(([k, d]) => `<span>${k.split(' ').map(x => /^[+/…или]+$/.test(x) ? x : `<kbd>${esc(x)}</kbd>`).join(' ')}</span><span>${esc(d)}</span>`).join('')}</div>`,
-    about: `<div class="set-row"><div class="lbl"><b>Sonora ${esc(s.version)}</b><span>Музыкальный плеер для SoundCloud, ВКонтакте и своих файлов. Плейлисты и настройки хранятся на этом компьютере, а аккаунт, друзья и комнаты — на сервере Sonora.</span></div>
-        <div class="ctl"><button class="ghost" data-about="data">Папка данных</button><button class="ghost" data-about="dev">Инструменты разработчика</button></div></div>`,
-    account: window.Social ? Social.settingsHtml() : ''
-  };
-  for (const t of ['kcolor','ccolors','gradpick','dstatus','uicards','presets','mythemes']) {
-    slots[t] = ctl({t,k:t === 'uicards' ? 'ui' : 'solidColor'});
-  }
+  const {account,symbols}=window.Social?.settingsData() || {};
+  const colors=Object.fromEntries(Object.keys(CVAR).map(k=>[k,S.set[k] || curColor(k)]));
+  const track=S.cur && {title:S.cur.title,artist:S.cur.artist,artwork:S.cur.artwork};
   let html;
   try {
-    html = await api('settingsHtml',{settings:s,slots,icons:ICON,filter:$('#setFilter').value});
+    const before=await api('settingsHtml',{settings:S.set,filter:$('#setFilter').value,
+      colors,track,account,gradient:gradList(),discord:discordLabel(S.discord)});
+    html=viewMarkup({before},{...ICON,...symbols});
   } catch (e) { toast(e.message,true); return; }
   if (revision !== settingsRevision) return;
   const sc = $('#main').scrollTop;
@@ -922,8 +882,12 @@ window.sd.on('discord', d => {
   const was = S.discord.status; S.discord = d;
   if (d.status === 'badid' && was !== 'badid') toast('Discord не принял ID приложения — проверь его в настройках', true);
   if (d.status === 'on' && was !== 'on') toast('Discord подключён');
-  const el = $('#settingsBody .dstat');
-  if (el) { const st = DSTAT[d.status] || DSTAT.off; el.className = 'dstat ' + st[0]; el.innerHTML = '<i></i>' + esc(st[1] + (d.status === 'on' && d.user ? ' · ' + d.user : '')); }
+  const el = $('#settingsBody [data-discord]');
+  if (el) {
+    const label=discordLabel(d);
+    el.className='dstat '+label.class;
+    el.replaceChildren(document.createElement('i'),label.text);
+  }
 });
 document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg-idle', document.hidden && !!S.set.trimMemory));
 
@@ -1235,11 +1199,7 @@ addEventListener('keydown', e => {
 });
 
 /* ---------- своя тема, градиенты, видеофон, стекло ---------- */
-const CCOLORS = [['cBg', 'Фон'], ['cPanel', 'Панели'], ['cText', 'Текст'], ['cMuted', 'Подписи']];
 const CVAR = {cBg: '--bg', cPanel: '--bg2', cText: '--text', cMuted: '--muted', solidColor: '--bg'};
-const STYLE_KEYS = ['ui', 'theme', 'accent', 'coverAccent', 'gradAccent', 'gradColors', 'gradAngle', 'gradAnim', 'font', 'fontCustom', 'corners', 'density', 'npLayout',
-  'coverStyle', 'glow', 'progressStyle', 'barStyle', 'bgMode', 'bgBlur', 'bgDim', 'bgFit', 'solidColor', 'cBg', 'cPanel', 'cText', 'cMuted', 'panelGlass',
-  'panelOpacity', 'visualizer', 'visOpacity', 'titleScale', 'coverSize', 'customCss', 'animations'];
 const cnv = document.createElement('canvas').getContext('2d');
 function toHex(c) {
   cnv.fillStyle = '#000'; cnv.fillStyle = String(c || '').trim() || '#000';
@@ -1256,7 +1216,7 @@ function gradList() { const g = Array.isArray(S.set.gradColors) && S.set.gradCol
 // при переходе на «Свою» тему берём цвета текущей, чтобы ничего не «прыгало»
 function seedCustom() {
   const patch = {};
-  for (const [k] of CCOLORS) if (!S.set[k]) patch[k] = S.set[k] = curColor(k);
+  for (const k of Object.keys(CVAR)) if (k!=='solidColor' && !S.set[k]) patch[k] = S.set[k] = curColor(k);
   if (Object.keys(patch).length) api('setSettings', patch).catch(() => {});
 }
 function applyCustom() {
@@ -1345,44 +1305,45 @@ function visFrame() {
 }
 
 /* ---------- готовые и свои стили ---------- */
-const PRESETS = [
-  {name: 'Неон', values: {theme: 'custom', cBg: '#07060d', cPanel: '#110e1d', cText: '#f4f0ff', cMuted: '#9d93c2', accent: '#c056ff', coverAccent: false, gradAccent: true, gradColors: ['#7b2ff7', '#f107a3', '#00e5ff'], gradAngle: 120, bgMode: 'gradient', gradAnim: true, bgDim: 60, visualizer: 'bars', visOpacity: 45, panelGlass: true, panelOpacity: 55, corners: 'round', font: 'segoe'}},
-  {name: 'Закат', values: {theme: 'custom', cBg: '#1a0d10', cPanel: '#25131a', cText: '#fff1e8', cMuted: '#c79b8f', accent: '#ff7a45', coverAccent: false, gradAccent: true, gradColors: ['#ff512f', '#f09819', '#dd2476'], gradAngle: 160, bgMode: 'gradient', gradAnim: true, bgDim: 50, panelGlass: true, panelOpacity: 60, visualizer: 'off'}},
-  {name: 'Океан', values: {theme: 'custom', cBg: '#04131c', cPanel: '#0a1f2c', cText: '#e6f7ff', cMuted: '#86a9bb', accent: '#2ec5ff', coverAccent: false, gradAccent: true, gradColors: ['#0061ff', '#00c6ff', '#00ffb3'], gradAngle: 200, bgMode: 'aurora', panelGlass: true, panelOpacity: 65, visualizer: 'mirror', visOpacity: 30}},
-  {name: 'Вейпорвейв', values: {theme: 'custom', cBg: '#150a26', cPanel: '#1f1036', cText: '#ffe8fb', cMuted: '#b28fc9', accent: '#ff71ce', coverAccent: false, gradAccent: true, gradColors: ['#ff71ce', '#01cdfe', '#b967ff', '#fffb96'], gradAngle: 180, bgMode: 'gradient', gradAnim: true, bgDim: 55, panelGlass: true, panelOpacity: 50, visualizer: 'ring', visOpacity: 55, corners: 'round', font: 'trebuchet'}},
-  {name: 'Матрица', values: {theme: 'custom', cBg: '#000700', cPanel: '#031203', cText: '#b6ffb6', cMuted: '#4f9a4f', accent: '#22ff55', coverAccent: false, gradAccent: false, bgMode: 'solid', solidColor: '#000700', font: 'mono', corners: 'sharp', visualizer: 'mirror', visOpacity: 30, panelGlass: false}},
-  {name: 'Минимал', values: {theme: 'amoled', accent: '#ededed', coverAccent: false, gradAccent: false, bgMode: 'solid', solidColor: '#000000', panelGlass: false, corners: 'sharp', glow: false, visualizer: 'off', font: 'segoe'}},
-  {name: 'Бумага', values: {theme: 'custom', cBg: '#f3ede2', cPanel: '#fbf6ec', cText: '#2b2520', cMuted: '#7d7266', accent: '#c2410c', coverAccent: false, gradAccent: false, bgMode: 'solid', solidColor: '#f3ede2', panelGlass: false, font: 'georgia', corners: 'normal', visualizer: 'off', glow: false}},
-  {name: 'Обложка', values: {theme: 'warm', coverAccent: true, gradAccent: false, bgMode: 'cover', bgBlur: 40, bgDim: 55, panelGlass: true, panelOpacity: 55, glow: true, visualizer: 'off', corners: 'normal'}},
-];
-const THEME_BG = {warm: '#160f10', dark: '#111113', amoled: '#000', light: '#f5f0f0', midnight: '#0b0e1a', forest: '#0c1210', mocha: '#1a1411'};
-function themeCard(p, kind, j) {
-  const v = p.values || {}, bg = v.theme === 'custom' ? v.cBg || '#111' : THEME_BG[v.theme] || '#111';
-  const g = v.gradColors && (v.gradAccent || v.bgMode === 'gradient') ? `linear-gradient(135deg,${v.gradColors.join(',')})` : `linear-gradient(135deg,${bg} 45%,${v.accent || '#888'} 160%)`;
-  return `<div class="tcard" data-tcard="${kind}:${j}" title="Применить «${esc(p.name)}»"><span class="tprev" style="background:${esc(g)}"><i style="background:${esc(bg)}"></i><u style="background:${esc(v.accent || '#fff')}"></u></span><b>${esc(p.name)}</b>
-    ${kind === 'user' ? `<span class="tops"><button data-texp="${j}" title="Сохранить в файл">${ICON.down}</button><button data-tdel="${j}" title="Удалить">${ICON.x}</button></span>` : ''}</div>`;
-}
-const pickStyle = obj => Object.fromEntries(STYLE_KEYS.filter(k => obj[k] !== undefined).map(k => [k, obj[k]]));
-async function applyStyle(values) {
-  const patch = pickStyle(values || {});
-  if (patch.bgMode === 'image' && !S.set.bgImageUrl) patch.bgMode = 'cover';
-  if (patch.bgMode === 'video' && !S.set.bgVideoUrl) patch.bgMode = 'cover';
-  try { S.set = await api('setSettings', patch); } catch (e) { return toast(e.message, true); }
-  applySettings(); renderNow(); if (S.view === 'settings') renderSettings(true);
+async function applyStyle(kind,index,item) {
+  const t=await api('theme',{kind,index,item});
+  S.set=await api('setSettings',t.values);
+  applySettings();
+  renderNow();
+  if (S.view === 'settings') renderSettings(true);
+  return t.name;
 }
 async function themeAction(el) {
   const list = (S.set.userThemes || []).slice();
-  if (el.dataset.themeOp === 'save') {
-    const name = await ask('Название стиля', 'Мой стиль ' + (list.length + 1)); if (!name) return;
-    list.unshift({name, values: pickStyle(S.set)}); setSetting('userThemes', list); toast(`Стиль «${name}» сохранён`); return;
-  }
-  if (el.dataset.themeOp === 'import') {
-    try { const t = await api('importTheme'); if (!t) return; t.values = pickStyle(t.values); list.unshift(t); setSetting('userThemes', list); applyStyle(t.values); toast(`Стиль «${t.name}» добавлен`); } catch (e) { toast(e.message, true); }
-    return;
-  }
-  if (el.dataset.texp !== undefined) { const t = list[+el.dataset.texp]; if (t) api('exportTheme', t).then(ok => ok && toast('Стиль сохранён в файл')).catch(e => toast(e.message, true)); return; }
-  if (el.dataset.tdel !== undefined) { const t = list[+el.dataset.tdel]; if (t && await confirmBox('Удалить стиль?', `«${t.name}» будет удалён.`)) { list.splice(+el.dataset.tdel, 1); setSetting('userThemes', list); } return; }
-  if (el.dataset.tcard) { const [kind, j] = el.dataset.tcard.split(':'); const t = (kind === 'preset' ? PRESETS : list)[+j]; if (t) { await applyStyle(t.values); toast(`Стиль «${t.name}»`); } }
+  const {themeOp,texp,tdel,tcard}=el.dataset;
+  try {
+    if (themeOp==='save') {
+      const name=await ask('Название стиля','Мой стиль '+(list.length+1));
+      if (!name) return;
+      list.unshift(await api('theme',{kind:'save',name}));
+      setSetting('userThemes',list);
+      toast(`Стиль «${name}» сохранён`);
+    } else if (themeOp==='import') {
+      const t=await api('importTheme');
+      if (!t) return;
+      list.unshift(t);
+      setSetting('userThemes',list);
+      await applyStyle('user',0,t);
+      toast(`Стиль «${t.name}» добавлен`);
+    } else if (texp!==undefined) {
+      if (list[+texp] && await api('exportTheme',list[+texp])) toast('Стиль сохранён в файл');
+    } else if (tdel!==undefined) {
+      const t=list[+tdel];
+      if (t && await confirmBox('Удалить стиль?',`«${t.name}» будет удалён.`)) {
+        list.splice(+tdel,1);
+        setSetting('userThemes',list);
+      }
+    } else if (tcard) {
+      const [kind,j]=tcard.split(':');
+      const name=await applyStyle(kind,+j,kind==='user' ? list[+j] : undefined);
+      toast(`Стиль «${name}»`);
+    }
+  } catch(e) { toast(e.message,true); }
 }
 function openCss() {
   const before = S.set.customCss || '';

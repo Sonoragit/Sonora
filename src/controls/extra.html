@@ -1,0 +1,28 @@
+{% if kind == 'keys' %}
+<div class="keys">{% for k,d in shortcuts %}<span>{% for word in k|split(" ") %}{% if word in ['+', '/', 'или', '…'] %}{{ word }}{% else %}<kbd>{{ word }}</kbd>{% endif %}{% if not loop.last %} {% endif %}{% endfor %}</span><span>{{ d }}</span>{% endfor %}</div>
+{% elif kind == 'about' %}
+<div class="set-row"><div class="lbl"><b>Sonora {{ version }}</b><span>Музыкальный плеер для SoundCloud, ВКонтакте и своих файлов. Плейлисты и настройки хранятся на этом компьютере, а аккаунт, друзья и комнаты — на сервере Sonora.</span></div>
+<div class="ctl"><button class="ghost" data-about="data">Папка данных</button><button class="ghost" data-about="dev">Инструменты разработчика</button></div></div>
+{% elif kind == 'kcolor' %}
+<input type="color" value="{{ solid or colors.solidColor }}" data-set="solidColor" data-type="kpicker">{% if solid %}<button class="ghost sm" data-reset="solidColor">Сбросить</button>{% endif %}
+{% elif kind == 'ccolors' %}
+<div class="ccolors">{% for k, lab in labels %}<label><input type="color" value="{{ colors[k] }}" data-set="{{ k }}" data-type="kpicker"><span>{{ lab }}</span></label>{% endfor %}</div>
+{% elif kind == 'gradpick' %}
+<div class="gradpick"><span class="gprev" style="background:linear-gradient(90deg,{{ gradient|join(',') }})"></span>
+{% for color in gradient %}<input type="color" value="{{ color }}" data-grad="{{ loop.index0 }}" title="Цвет {{ loop.index }}">{% endfor %}
+{% if gradient|length < 5 %}<button class="ghost sm" data-gradop="add" title="Добавить цвет">+</button>{% endif %}
+{% if gradient|length > 2 %}<button class="ghost sm" data-gradop="del" title="Убрать цвет">−</button>{% endif %}<button class="ghost sm" data-gradop="rnd" title="Случайные цвета">🎲</button></div>
+{% elif kind == 'dstatus' %}
+<span class="dstat {{ discord.class }}" data-discord><i></i>{{ discord.text }}</span>
+{% elif kind == 'presets' or kind == 'mythemes' %}
+{% set user = kind == 'mythemes' %}
+<div class="themes">
+{% for p in themes %}
+  {% set v = p.values or {} %}
+  {% set bg = (v.cBg if v.theme == 'custom' else backgrounds[v.theme]) or '#111' %}
+  <div class="tcard" data-tcard="{{ 'user' if user else 'preset' }}:{{ loop.index0 }}" title="Применить «{{ p.name }}»"><span class="tprev" style="background:linear-gradient(135deg,{% if v.gradColors is sequence and (v.gradAccent or v.bgMode == 'gradient') %}{{ v.gradColors|join(',') }}{% else %}{{ bg }} 45%,{{ v.accent or '#888' }} 160%{% endif %})"><i style="background:{{ bg }}"></i><u style="background:{{ v.accent or '#fff' }}"></u></span><b>{{ p.name }}</b>
+  {% if user %}<span class="tops"><button data-texp="{{ loop.index0 }}" title="Сохранить в файл"><!--i:down--></button><button data-tdel="{{ loop.index0 }}" title="Удалить"><!--i:x--></button></span>{% endif %}</div>
+{% endfor %}
+</div>
+{% if user %}<div class="row-btns tight"><button class="ghost" data-theme-op="save">Сохранить текущий</button><button class="ghost" data-theme-op="import">Импорт…</button></div>{% endif %}
+{% endif %}

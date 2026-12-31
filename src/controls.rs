@@ -1,5 +1,5 @@
-//! Settings sections are described in controls.json. The renderer supplies
-//! HTML only for components requiring live browser state (e.g. theme previews).
+//! Settings and style templates are embedded in the desktop core.
+pub mod appearance;
 use super::*;
 use std::sync::LazyLock;
 static SCHEMA: LazyLock<V> =
@@ -36,12 +36,13 @@ fn attr(v: &V) -> String {
         escape(s(v))
     }
 }
-fn render(it: &V, p: &V, slots: &V) -> String {
+fn render(it: &V, data: &V) -> Result<String> {
+    let p = &data["settings"];
     let kind = s(&it["t"]);
     let k = s(&it["k"]);
     let v = &p[k];
     let value = attr(v);
-    match kind {
+    Ok(match kind {
         "toggle" => format!(
             r#"<button class="toggle{}" data-set="{k}" data-type="toggle"></button>"#,
             if v == true { " on" } else { "" }
@@ -132,7 +133,9 @@ fn render(it: &V, p: &V, slots: &V) -> String {
                 ("pick", "clear")
             };
             if url.is_empty() {
-                return format!(r#"<button class="ghost" data-bg="{action}">Выбрать…</button>"#);
+                return Ok(format!(
+                    r#"<button class="ghost" data-bg="{action}">Выбрать…</button>"#
+                ));
             }
             let preview = if video {
                 r#"<span class="muted small">видео выбрано</span>"#.to_string()
@@ -152,7 +155,7 @@ fn render(it: &V, p: &V, slots: &V) -> String {
         "vk" => {
             let user = &p["vkUser"];
             if !user.is_object() {
-                return r#"<button class="ghost" data-vk="login">Войти</button><button class="ghost" data-vk="token">Вставить токен</button>"#.into();
+                return Ok(r#"<button class="ghost" data-vk="login">Войти</button><button class="ghost" data-vk="token">Вставить токен</button>"#.into());
             }
             let photo = attr(&user["photo"]);
             let img = if photo.is_empty() {
@@ -165,17 +168,16 @@ fn render(it: &V, p: &V, slots: &V) -> String {
                 attr(&user["name"])
             )
         }
-        _ => s(&slots[kind]).to_owned(),
-    }
+        _ => return appearance::render(kind, data),
+    })
 }
-pub fn page(data: &V) -> V {
+pub fn page(data: &V) -> Result<V> {
     let p = &data["settings"];
-    let slots = &data["slots"];
     let filter = s(&data["filter"]).to_lowercase();
     let mut html = String::new();
     for section in list(&SCHEMA["sections"]) {
         let title = s(&section[0]);
-        let icon = s(&data["icons"][s(&section[1])]);
+        let icon = format!("<!--i:{}-->", s(&section[1]));
         let mut rows = String::new();
         for it in list(&section[2]) {
             let kind = s(&it["t"]);
@@ -189,7 +191,7 @@ pub fn page(data: &V) -> V {
             if !terms.contains(&filter) || !visible(it, p) {
                 continue;
             }
-            let control = render(it, p, slots);
+            let control = render(it, data)?;
             if matches!(kind, "account" | "keys" | "about") {
                 rows += &control;
                 continue;
@@ -218,7 +220,7 @@ pub fn page(data: &V) -> V {
             )
         }
     }
-    V::String(html)
+    Ok(V::String(html))
 }
 #[cfg(test)]
 mod tests {
@@ -227,13 +229,13 @@ mod tests {
     fn render_defaults_and_visibility() {
         let mut settings: V = serde_json::from_str(include_str!("defaults.json")).unwrap();
         settings["fileTemplate"] = json!("<img onerror=\"x\">");
-        let page1 = page(&json!({"settings":settings}));
+        let page1 = page(&json!({"settings":settings})).unwrap();
         let body = s(&page1);
         assert!(body.contains("&lt;img onerror=&quot;x&quot;&gt;"));
         assert!(!body.contains("data-set=\"fontCustom\""));
         assert!(body.contains("data-btn=\"export\""));
         settings["font"] = json!("custom");
-        let page2 = page(&json!({"settings":settings,"filter":"название шрифта"}));
+        let page2 = page(&json!({"settings":settings,"filter":"название шрифта"})).unwrap();
         assert!(s(&page2).contains("data-set=\"fontCustom\""));
         assert!(!s(&page2).contains("data-set=\"theme\""));
     }

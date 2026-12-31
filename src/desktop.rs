@@ -239,7 +239,8 @@ pub fn handle(dir: &Path, op: &str, data: V) -> Result<V> {
         "accent" => Ok(media::accent(&data)),
         "queue" => queue::apply(&data),
         "sync" => Ok(sync::plan(&data)),
-        "settingsHtml" => Ok(controls::page(&data)),
+        "settingsHtml" => controls::page(&data),
+        "theme" => controls::appearance::select(&data),
         "init" => settings::init(dir, Path::new(s(&data))),
         "resetSettings" => settings::reset(data),
         "saveSettings" => {
@@ -297,13 +298,16 @@ pub fn handle(dir: &Path, op: &str, data: V) -> Result<V> {
                         .trim_end_matches(".json")
                         .trim_end_matches(".sonora-theme")
                 });
-            Ok(json!({"name":name.chars().take(60).collect::<String>(),"values":t["values"]}))
+            Ok(
+                json!({"name":name.chars().take(60).collect::<String>(),"values":controls::appearance::values(&t["values"])}),
+            )
         }
         "exportTheme" => {
             let mut t = data["theme"].clone();
             if !t.is_object() {
                 return Err("Ошибка темы".into());
             }
+            t["values"] = controls::appearance::values(&t["values"]);
             t["sonoraTheme"] = json!(1);
             save(Path::new(s(&data["path"])), &t)?;
             Ok(json!(true))

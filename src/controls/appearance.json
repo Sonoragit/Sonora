@@ -1,0 +1,316 @@
+{
+  "ui_kinds": [
+    [
+      "sonora",
+      "Sonora",
+      "Современный: фон из обложки, плавающая панель, мягкие эффекты"
+    ],
+    [
+      "classic",
+      "Классический",
+      "Минималистичный: спокойный тёплый фон, обложка слева, название по центру и аккуратные карточки"
+    ],
+    [
+      "compact",
+      "Компактный",
+      "Узкое меню, мелкая обложка и плотные списки — для маленьких окон"
+    ]
+  ],
+  "keys": [
+    [
+      "Пробел",
+      "Пауза / играть"
+    ],
+    [
+      "← / →",
+      "Перемотка"
+    ],
+    [
+      "Shift + ← / →",
+      "Предыдущий / следующий трек"
+    ],
+    [
+      "N / P",
+      "Следующий / предыдущий"
+    ],
+    [
+      "↑ / ↓",
+      "Громкость"
+    ],
+    [
+      "M",
+      "Без звука"
+    ],
+    [
+      "L",
+      "В избранное"
+    ],
+    [
+      "S",
+      "Перемешать"
+    ],
+    [
+      "R",
+      "Режим повтора"
+    ],
+    [
+      "Ctrl + F или /",
+      "Поиск"
+    ],
+    [
+      "Ctrl + 1…7",
+      "Вкладки"
+    ],
+    [
+      "Ctrl + M",
+      "Мини-плеер"
+    ],
+    [
+      "Esc",
+      "Закрыть меню"
+    ]
+  ],
+  "ccolors": [
+    [
+      "cBg",
+      "Фон"
+    ],
+    [
+      "cPanel",
+      "Панели"
+    ],
+    [
+      "cText",
+      "Текст"
+    ],
+    [
+      "cMuted",
+      "Подписи"
+    ]
+  ],
+  "style_keys": [
+    "ui",
+    "theme",
+    "accent",
+    "coverAccent",
+    "gradAccent",
+    "gradColors",
+    "gradAngle",
+    "gradAnim",
+    "font",
+    "fontCustom",
+    "corners",
+    "density",
+    "npLayout",
+    "coverStyle",
+    "glow",
+    "progressStyle",
+    "barStyle",
+    "bgMode",
+    "bgBlur",
+    "bgDim",
+    "bgFit",
+    "solidColor",
+    "cBg",
+    "cPanel",
+    "cText",
+    "cMuted",
+    "panelGlass",
+    "panelOpacity",
+    "visualizer",
+    "visOpacity",
+    "titleScale",
+    "coverSize",
+    "customCss",
+    "animations"
+  ],
+  "presets": [
+    {
+      "name": "Неон",
+      "values": {
+        "theme": "custom",
+        "cBg": "#07060d",
+        "cPanel": "#110e1d",
+        "cText": "#f4f0ff",
+        "cMuted": "#9d93c2",
+        "accent": "#c056ff",
+        "coverAccent": false,
+        "gradAccent": true,
+        "gradColors": [
+          "#7b2ff7",
+          "#f107a3",
+          "#00e5ff"
+        ],
+        "gradAngle": 120,
+        "bgMode": "gradient",
+        "gradAnim": true,
+        "bgDim": 60,
+        "visualizer": "bars",
+        "visOpacity": 45,
+        "panelGlass": true,
+        "panelOpacity": 55,
+        "corners": "round",
+        "font": "segoe"
+      }
+    },
+    {
+      "name": "Закат",
+      "values": {
+        "theme": "custom",
+        "cBg": "#1a0d10",
+        "cPanel": "#25131a",
+        "cText": "#fff1e8",
+        "cMuted": "#c79b8f",
+        "accent": "#ff7a45",
+        "coverAccent": false,
+        "gradAccent": true,
+        "gradColors": [
+          "#ff512f",
+          "#f09819",
+          "#dd2476"
+        ],
+        "gradAngle": 160,
+        "bgMode": "gradient",
+        "gradAnim": true,
+        "bgDim": 50,
+        "panelGlass": true,
+        "panelOpacity": 60,
+        "visualizer": "off"
+      }
+    },
+    {
+      "name": "Океан",
+      "values": {
+        "theme": "custom",
+        "cBg": "#04131c",
+        "cPanel": "#0a1f2c",
+        "cText": "#e6f7ff",
+        "cMuted": "#86a9bb",
+        "accent": "#2ec5ff",
+        "coverAccent": false,
+        "gradAccent": true,
+        "gradColors": [
+          "#0061ff",
+          "#00c6ff",
+          "#00ffb3"
+        ],
+        "gradAngle": 200,
+        "bgMode": "aurora",
+        "panelGlass": true,
+        "panelOpacity": 65,
+        "visualizer": "mirror",
+        "visOpacity": 30
+      }
+    },
+    {
+      "name": "Вейпорвейв",
+      "values": {
+        "theme": "custom",
+        "cBg": "#150a26",
+        "cPanel": "#1f1036",
+        "cText": "#ffe8fb",
+        "cMuted": "#b28fc9",
+        "accent": "#ff71ce",
+        "coverAccent": false,
+        "gradAccent": true,
+        "gradColors": [
+          "#ff71ce",
+          "#01cdfe",
+          "#b967ff",
+          "#fffb96"
+        ],
+        "gradAngle": 180,
+        "bgMode": "gradient",
+        "gradAnim": true,
+        "bgDim": 55,
+        "panelGlass": true,
+        "panelOpacity": 50,
+        "visualizer": "ring",
+        "visOpacity": 55,
+        "corners": "round",
+        "font": "trebuchet"
+      }
+    },
+    {
+      "name": "Матрица",
+      "values": {
+        "theme": "custom",
+        "cBg": "#000700",
+        "cPanel": "#031203",
+        "cText": "#b6ffb6",
+        "cMuted": "#4f9a4f",
+        "accent": "#22ff55",
+        "coverAccent": false,
+        "gradAccent": false,
+        "bgMode": "solid",
+        "solidColor": "#000700",
+        "font": "mono",
+        "corners": "sharp",
+        "visualizer": "mirror",
+        "visOpacity": 30,
+        "panelGlass": false
+      }
+    },
+    {
+      "name": "Минимал",
+      "values": {
+        "theme": "amoled",
+        "accent": "#ededed",
+        "coverAccent": false,
+        "gradAccent": false,
+        "bgMode": "solid",
+        "solidColor": "#000000",
+        "panelGlass": false,
+        "corners": "sharp",
+        "glow": false,
+        "visualizer": "off",
+        "font": "segoe"
+      }
+    },
+    {
+      "name": "Бумага",
+      "values": {
+        "theme": "custom",
+        "cBg": "#f3ede2",
+        "cPanel": "#fbf6ec",
+        "cText": "#2b2520",
+        "cMuted": "#7d7266",
+        "accent": "#c2410c",
+        "coverAccent": false,
+        "gradAccent": false,
+        "bgMode": "solid",
+        "solidColor": "#f3ede2",
+        "panelGlass": false,
+        "font": "georgia",
+        "corners": "normal",
+        "visualizer": "off",
+        "glow": false
+      }
+    },
+    {
+      "name": "Обложка",
+      "values": {
+        "theme": "warm",
+        "coverAccent": true,
+        "gradAccent": false,
+        "bgMode": "cover",
+        "bgBlur": 40,
+        "bgDim": 55,
+        "panelGlass": true,
+        "panelOpacity": 55,
+        "glow": true,
+        "visualizer": "off",
+        "corners": "normal"
+      }
+    }
+  ],
+  "theme_bg": {
+    "warm": "#160f10",
+    "dark": "#111113",
+    "amoled": "#000",
+    "light": "#f5f0f0",
+    "midnight": "#0b0e1a",
+    "forest": "#0c1210",
+    "mocha": "#1a1411"
+  }
+}
