@@ -32,7 +32,7 @@ wav.write('data',36);
 wav.writeUInt32LE(wav.length-44,40);
 fs.writeFileSync(file,wav);
 
-async function exercise(file) {
+async function exercise(file,base) {
   const select = q=>document.querySelector(q);
   async function until(test,step) {
     for(let i=0;i<200;i++){
@@ -64,6 +64,27 @@ async function exercise(file) {
   await until(()=>select('#libraryBody .track')?.textContent.includes('Тишина'),'playlist');
   select('nav [data-view=settings]').click();
   await until(()=>select('#settingsBody [data-set]'),'settings');
+  const setup=await window.sd.call('accSetServer',base);
+  if (!setup.ok || setup.data.server!==base) throw Error('isolated server setup failed');
+  await until(()=>select('#settingsBody [data-acc=login]'),'account controls');
+  select('#settingsBody [data-acc=login]').click();
+  await until(()=>select('#authForm'),'login form');
+  select('#authForm [name=login]').value='offline';
+  select('#authForm [name=password]').value='local-test';
+  select('#authGo').click();
+  await until(()=>select('#auth').classList.contains('hidden'),'login');
+  select('nav [data-view=friends]').click();
+  await until(()=>select('#friendsBody [data-ftab=requests]'),'friends');
+  select('#friendsBody [data-user]').click();
+  await until(()=>select('#profileBody .pf-name h1')?.textContent==='Тест <профиль>','escaped profile');
+  select('nav [data-view=room]').click();
+  await until(()=>select('#rmName'),'room lobby');
+  select('#rmName').value='Проверка';
+  select('[data-rm=create]').click();
+  await until(()=>select('#roomBody .rm-head h1')?.textContent==='Проверка','room');
+  select('#chatText').value='Проверка чата';
+  select('#chatForm .send').click();
+  await until(()=>select('#chatList')?.textContent.includes('Проверка чата'),'room events');
   return true;
 }
 
@@ -71,7 +92,15 @@ const watchdog=setTimeout(()=>{console.error('Electron smoke test timed out');ap
 app.once('browser-window-created',(_event,win)=>{
   win.webContents.once('did-finish-load',async()=>{
     try {
-      const ok=await win.webContents.executeJavaScript('('+exercise.toString()+')('+JSON.stringify(file)+')',true);
+      const server=await require('../server/sonora-server').start({dataDir:join(dir,'server'),port:0});
+      const base='http://127.0.0.1:'+server.port;
+      let ok;
+      try {
+        const response=await fetch(base+'/auth/register',{method:'POST',
+          body:JSON.stringify({login:'offline',name:'Тест <профиль>',password:'local-test'})});
+        if(!response.ok) throw Error('isolated account setup failed');
+        ok=await win.webContents.executeJavaScript('('+exercise.toString()+')(...'+JSON.stringify([file,base])+')',true);
+      } finally {await server.close();}
       if (!ok) throw Error('Incomplete renderer check');
       console.log('Electron smoke test passed');
       app.quit();

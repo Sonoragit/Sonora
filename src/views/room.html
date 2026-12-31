@@ -1,0 +1,34 @@
+{% if not room %}
+<div class="rm-hero">
+  <div class="rm-hero-t"><span class="rm-ic"><!--i:head--></span><h1>Слушать вместе</h1><p class="muted">Один трек, одна перемотка, одна пауза — у всех в комнате одновременно. Плюс чат, чтобы обсудить.</p></div>
+  <div class="rm-cards">
+    <div class="card rm-card"><b>Создать комнату</b><input class="field" id="rmName" maxlength="60" placeholder="Комната {{ me.name }}">
+      <label class="rm-opt"><button class="toggle" id="rmHostOnly"></button><span>Управляю только я<small>иначе переключать треки может любой участник</small></span></label>
+      <button class="btn" data-rm="create"><!--i:plus--><span>Создать</span></button></div>
+    <div class="card rm-card"><b>Войти по коду</b><input class="field code-in" id="rmCode" maxlength="8" placeholder="ABC123" spellcheck="false">
+      <p class="muted small">Код показан у создателя комнаты.</p><button class="ghost" data-rm="join">Войти</button></div>
+  </div>
+  {% if friends %}<div class="fr-sub">Друзья в комнатах</div><div class="fr-list">{% with people=friends, group='friend' %}{% include 'friend-cards.html' %}{% endwith %}</div>{% endif %}
+</div>
+{% else %}
+{% set host=room.host == me.id %}
+<div class="head-row rm-head"><div><h1>{{ room.name }}</h1>
+    <span class="muted">{{ members|length }} {{ noun }} · {{ 'управляют все' if room.open else 'управляет хозяин' }}</span></div><div class="sp"></div>
+    <button class="code-chip" data-copy="{{ room.code }}" title="Скопировать код">{{ room.code }}<!--i:copy--></button>
+    <button class="btn" data-rm="invite"><!--i:plus--><span>Позвать</span></button>
+    {% if host %}<button class="icon" data-rm="settings" title="Настройки комнаты"><!--i:gear--></button>{% endif %}
+    <button class="ghost" data-rm="leave"><!--i:out--><span>Выйти</span></button></div>
+<div class="rm-grid">
+  <div class="rm-left">
+    <div class="card rm-now" id="rmNow"></div>
+    <div class="card rm-members"><div class="pf-sec"><b>В комнате</b></div>
+    {% for m in members %}
+      <div class="rm-m"><!--i:a{{ m.slot }}--><button class="link" data-user="{{ m.id }}">{{ m.name }}</button>{% if m.id == room.host %}<span class="crown" title="Хозяин комнаты"><!--i:crown--></span>{% endif %}{% if m.id == me.id %}<span class="muted small">это ты</span>{% endif %}<div class="sp"></div>
+        {% if host and m.id != me.id %}<button class="icon sm" data-mm="{{ m.id }}" title="Действия"><!--i:more--></button>{% endif %}</div>
+    {% endfor %}
+    </div>
+  </div>
+  <div class="card rm-chat"><div class="pf-sec"><b>Чат</b></div><div class="chat-list" id="chatList"></div>
+    <form class="chat-in" id="chatForm"><button type="button" class="icon" id="chatShare" title="Поделиться текущим треком"><!--i:heart--></button><input class="field" id="chatText" maxlength="500" placeholder="Сообщение…" autocomplete="off"><button class="icon send" type="submit" title="Отправить"><!--i:send--></button></form></div>
+</div>
+{% endif %}

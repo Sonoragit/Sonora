@@ -1,0 +1,22 @@
+<div class="head-row"><h1>Друзья</h1><div class="sp"></div><button class="ghost" data-user="{{ me.id }}"><!--i:user--><span>Мой профиль</span></button></div>
+<div class="fr-tabs">
+  <button data-ftab="friends" class="{{ 'on' if tab=='friends' else '' }}">Друзья{% if total %}<em>{{ total }}</em>{% endif %}</button>
+  <button data-ftab="requests" class="{{ 'on' if tab=='requests' else '' }}">Заявки{% if pending %}<em class="hot">{{ pending }}</em>{% endif %}</button>
+  <button data-ftab="find" class="{{ 'on' if tab=='find' else '' }}">Найти</button>
+</div>
+{% if tab == 'friends' %}
+  {% if friends %}
+    <div class="fr-sub muted">{% if online %}В сети — {{ online }}{% else %}Сейчас никого нет в сети{% endif %}</div>
+    <div class="fr-list">{% with people=friends, group='friend' %}{% include 'friend-cards.html' %}{% endwith %}</div>
+  {% else %}
+    <div class="guest-block"><!--i:users--><h2>Пока нет друзей</h2><p class="muted">Найди друга по логину или имени — он получит заявку.</p><div class="row-btns"><button class="btn" data-ftab="find">Найти друзей</button></div></div>
+  {% endif %}
+{% elif tab == 'requests' %}
+  {% if incoming %}<div class="fr-sub">Входящие</div><div class="fr-list">{% with people=incoming, group='incoming' %}{% include 'friend-cards.html' %}{% endwith %}</div>{% endif %}
+  {% if outgoing %}<div class="fr-sub">Отправленные</div><div class="fr-list">{% with people=outgoing, group='outgoing' %}{% include 'friend-cards.html' %}{% endwith %}</div>{% endif %}
+  {% if not incoming and not outgoing %}<div class="empty"><!--i:note--><div>Заявок нет</div></div>{% endif %}
+{% else %}
+  <div class="fr-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input class="field" id="frQ" placeholder="Логин или имя друга" value="{{ q }}" spellcheck="false"></div>
+  <p class="muted small">Твой логин для друзей: <b class="mono">@{{ me.login }}</b> <button class="link" data-copy="{{ me.login }}">скопировать</button></p>
+  <div class="fr-list" id="frRes">{% include 'people.html' %}</div>
+{% endif %}

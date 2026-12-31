@@ -1,0 +1,1 @@
+{% if q %}{% if search %}{% with people=search, group='search' %}{% include 'friend-cards.html' %}{% endwith %}{% else %}<div class="empty"><!--i:note--><div>Никого не нашлось</div></div>{% endif %}{% endif %}

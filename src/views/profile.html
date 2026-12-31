@@ -1,0 +1,39 @@
+<div class="pf">
+  <div class="pf-banner" style="--c:{{ p.color or '#d9694f' }}"><!--i:banner-->{% if own %}<button class="pf-cam" data-pf="banner" title="Сменить баннер"><!--i:cam--><span>Баннер</span></button>{% endif %}</div>
+  <div class="pf-head">
+    <div class="pf-av"><!--i:portrait-->{% if own %}<button class="pf-cam round" data-pf="avatar" title="Сменить аватарку"><!--i:cam--></button>{% endif %}</div>
+    <div class="pf-name"><h1>{{ p.name }}</h1><span>@{{ p.login }} · {% if p.online %}<b class="on">в сети</b>{% else %}был(а) {{ p.seen }}{% endif %}</span></div>
+    <div class="sp"></div>
+    <div class="pf-acts">
+      {% if own %}<button class="ghost" data-pf="edit"><!--i:edit--><span>Редактировать</span></button>
+      {% elif p.relation == 'friend' %}
+        <button class="ghost" data-pf="msg"><!--i:check--><span>Вы друзья</span></button>
+        {% if room and p.id not in room.members %}<button class="ghost" data-pf="invite"><!--i:head--><span>Позвать в комнату</span></button>{% endif %}
+        {% if p.room and (not room or room.id != p.room.id) %}<button class="btn" data-pf="join"><!--i:head--><span>Слушать вместе</span></button>{% endif %}
+        <button class="icon" data-pf="more" title="Ещё"><!--i:more--></button>
+      {% elif p.relation == 'incoming' %}<button class="btn" data-pf="accept"><!--i:check--><span>Принять заявку</span></button><button class="ghost" data-pf="decline">Отклонить</button>
+      {% elif p.relation == 'outgoing' %}<button class="ghost" data-pf="cancel">Заявка отправлена · отменить</button>
+      {% elif p.relation == 'none' %}<button class="btn" data-pf="add"><!--i:plus--><span>Добавить в друзья</span></button>{% endif %}
+    </div>
+  </div>
+  {% if p.bio %}<p class="pf-bio">{{ p.bio }}</p>{% elif own %}<p class="pf-bio muted">Расскажи о себе — нажми «Редактировать».</p>{% endif %}
+  <div class="pf-stats"><span><b>{{ p.friendsCount }}</b> {{ noun }}</span>
+    {% if not own and p.mutual %}<span><b>{{ p.mutual }}</b> общих</span>{% endif %}
+    <span>В Sonora с {{ created }}</span></div>
+  <div class="pf-grid">
+    <div class="pf-col">
+      {% if p.status and p.status.track %}
+      {% set t = p.status.track %}
+      <div class="card pf-now"><div class="pf-lbl">{% if p.status.playing %}<span class="eqbars"><i></i><i></i><i></i></span> Сейчас слушает{% else %}На паузе{% endif %}</div>
+        <div class="pf-track">{% if t.artwork %}<img src="{{ t.artwork }}" alt="">{% else %}<span class="ph"></span>{% endif %}<div><b>{{ t.title }}</b><span>{{ t.artist }}</span></div>
+          {% if not own and t.source != 'local' %}<button class="ghost sm" data-pf="listen"><!--i:play--><span>Слушать тоже</span></button>{% endif %}</div></div>
+      {% endif %}
+      <div class="card pf-show"><div class="pf-sec"><b>Любимые треки</b>{% if own %}<button class="ghost sm" data-pf="showcase">Выбрать</button>{% endif %}</div>
+        {% if p.showcase %}<div class="pf-tracks">{% for t in p.showcase %}<button class="pf-t" data-sc="{{ loop.index0 }}"><span class="c">{% if t.artwork %}<img src="{{ t.artwork }}" alt="">{% endif %}<i><!--i:play--></i></span><b>{{ t.title }}</b><span>{{ t.artist }}</span></button>{% endfor %}</div>
+        {% else %}<p class="muted small">{{ 'Покажи друзьям до 8 треков из своего избранного.' if own else 'Пока ничего не выбрано.' }}</p>{% endif %}</div>
+    </div>
+    <div class="card pf-friends"><div class="pf-sec"><b>Друзья</b><span class="muted">{{ p.friendsCount }}</span>{% if own %}<button class="ghost sm" data-go="friends">Все</button>{% endif %}</div>
+      {% if friends %}<div class="pf-fr">{% for f in friends %}<button data-user="{{ f.id }}" title="{{ f.name }}"><!--i:a{{ f.slot }}--><span>{{ f.name }}</span></button>{% endfor %}</div>
+      {% else %}<p class="muted small">{{ 'Найди друзей во вкладке «Друзья».' if own else 'Пока нет друзей.' }}</p>{% endif %}</div>
+  </div>
+</div>

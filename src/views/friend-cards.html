@@ -1,0 +1,24 @@
+{% for u in people %}
+{% set kind = ('friendS' if u.relation == 'friend' else u.relation) if group == 'search' else group %}
+<div class="fr-card" data-uid="{{ u.id }}">
+  <button class="fr-main" data-user="{{ u.id }}"><!--i:a{{ u.slot }}--><div><b>{{ u.name }}</b><span class="lg">@{{ u.login }}</span>
+    {% if kind == 'friend' %}
+      {% if u.status and u.status.track %}<span class="st play">{% if u.status.playing %}<span class="eqbars"><i></i><i></i><i></i></span>{% else %}❚❚{% endif %} {{ u.status.track.artist }} — {{ u.status.track.title }}</span>
+      {% elif u.online %}<span class="st on">В сети</span>
+      {% else %}<span class="st">Был(а) {{ u.seen }}</span>{% endif %}
+      {% if u.room %}<span class="fr-room"><!--i:head--> в комнате «{{ u.room.name }}» · {{ u.room.count }}</span>{% endif %}
+    {% endif %}
+  </div></button>
+  <div class="fr-acts">
+    {% if kind == 'friend' %}
+      {% if u.room and (not room or room.id != u.room.id) %}<button class="btn sm" data-fa="join" title="Комната «{{ u.room.name }}»"><!--i:head--><span>Присоединиться</span></button>{% endif %}
+      {% if room and u.id not in room.members and u.online %}<button class="ghost sm" data-fa="invite"><!--i:head--><span>Позвать</span></button>{% endif %}
+      {% if u.status and u.status.track and u.status.track.source != 'local' %}<button class="icon" data-fa="listen" title="Включить тот же трек"><!--i:play--></button>{% endif %}
+      <button class="icon" data-fa="more" title="Ещё"><!--i:more--></button>
+    {% elif kind == 'incoming' %}<button class="btn sm" data-fa="accept"><!--i:check--><span>Принять</span></button><button class="ghost sm" data-fa="decline">Отклонить</button>
+    {% elif kind == 'outgoing' %}<button class="ghost sm" data-fa="cancel">Отменить заявку</button>
+    {% elif kind == 'none' %}<button class="btn sm" data-fa="add"><!--i:plus--><span>Добавить</span></button>
+    {% elif kind == 'friendS' %}<button class="ghost sm" disabled><!--i:check--><span>Друг</span></button>{% endif %}
+  </div>
+</div>
+{% endfor %}

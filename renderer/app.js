@@ -98,8 +98,8 @@ $('#sideCollapse').onclick = () => setSetting('sidebarCollapsed', !S.set.sidebar
 const liked = id => S.lib.liked.some(t => t.id === id);
 const curId = () => S.queue[S.idx]?.id;
 // One template per list. Rust escapes fields, the renderer owns the SVGs.
-function viewMarkup({before='',after='',template,rows}) {
-  const icons = text => text.replace(/<!--i:(\w+)-->/g,(_,name)=>ICON[name] || '');
+function viewMarkup({before='',after='',template,rows}, symbols=ICON) {
+  const icons = text => text.replace(/<!--i:(\w+)-->/g,(_,name)=>symbols[name] || '');
   if (!rows?.length) return icons(before+after);
   const parts = icons(template).split('{}');
   const html = [icons(before)];
@@ -118,7 +118,7 @@ function replaceView(box,html) {
   revisions.delete(box); pendingViews.delete(box);
   box.innerHTML=html;
 }
-async function view(box,request,commit,suffix='') {
+async function view(box,request,commit,suffix='',symbols=ICON) {
   const ticket = {};
   revisions.set(box,ticket);
   try {
@@ -129,7 +129,7 @@ async function view(box,request,commit,suffix='') {
     pendingViews.set(box,task);
     const reply=await task;
     if (revisions.get(box)!==ticket) return false;
-    box.innerHTML=viewMarkup(reply)+suffix;
+    box.innerHTML=viewMarkup(reply,symbols)+suffix;
     if (commit) commit();
     return true;
   } catch(e) {

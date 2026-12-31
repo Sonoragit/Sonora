@@ -314,48 +314,38 @@
     catch (e) { A.profile = {error: e.message}; }
     renderProfile();
   }
+  // Large portraits and banners stay in the renderer. The native templates
+  // select controls and escape every text field before returning the HTML.
+  function socialPage(box,page,data,groups={},commit) {
+    const symbols={...ICON,...SVG};
+    const payload={view:page,me:{id:A.me.id,name:A.me.name,login:A.me.login},
+      room:A.room && {id:A.room.id,name:A.room.name,code:A.room.code,host:A.room.host,open:A.room.open,
+        members:A.room.members.map(m=>m.id)},...data};
+    let slot=0;
+    for(const [key,users] of Object.entries(groups)){
+      payload[key]=(users || []).map(u=>{
+        const i=slot++;
+        symbols['a'+i]=av(u,key==='members'?'sm dot':'md dot');
+        return {slot:i,id:u.id,name:u.name,login:u.login,online:u.online,room:u.room,relation:u.relation,
+          seen:ago(u.lastSeen),status:u.status};
+      });
+    }
+    if(page==='profile'){
+      const {avatar,banner,friends,...fields}=data.p;
+      symbols.portrait=av(data.p,'xl dot');
+      symbols.banner=banner ? '<img src="'+esc(banner)+'" alt="">' : '';
+      payload.p={...fields,seen:ago(data.p.lastSeen)};
+    }
+    return view(box,payload,commit,'',symbols);
+  }
   function renderProfile() {
-    const box = $('#profileBody'); if (!box) return;
-    if (!logged()) { box.innerHTML = guestBlock('Профиль появится после входа', 'Аватарка, баннер, любимые треки и друзья.'); return; }
-    const p = A.profile;
-    if (!p) { box.innerHTML = '<div class="pf-skel"><div class="skeleton" style="height:220px;border-radius:22px"></div></div>'; return; }
-    if (p.error) { box.innerHTML = empty(p.error); return; }
-    const self = p.relation === 'self';
-    const rel = {
-      friend: `<button class="ghost" data-pf="msg">${SVG.check}<span>Вы друзья</span></button>`,
-      incoming: `<button class="btn" data-pf="accept">${SVG.check}<span>Принять заявку</span></button><button class="ghost" data-pf="decline">Отклонить</button>`,
-      outgoing: `<button class="ghost" data-pf="cancel">Заявка отправлена · отменить</button>`,
-      none: `<button class="btn" data-pf="add">${SVG.plus}<span>Добавить в друзья</span></button>`,
-    }[p.relation] || '';
-    const st = p.status && p.status.track ? p.status : null;
-    const joinable = p.room && (!A.room || A.room.id !== p.room.id);
-    box.innerHTML = `<div class="pf">
-      <div class="pf-banner" style="--c:${esc(color(p))}">${p.banner ? `<img src="${esc(p.banner)}" alt="">` : ''}${self ? `<button class="pf-cam" data-pf="banner" title="Сменить баннер">${SVG.cam}<span>Баннер</span></button>` : ''}</div>
-      <div class="pf-head">
-        <div class="pf-av">${av(p, 'xl dot')}${self ? `<button class="pf-cam round" data-pf="avatar" title="Сменить аватарку">${SVG.cam}</button>` : ''}</div>
-        <div class="pf-name"><h1>${esc(p.name)}</h1><span>@${esc(p.login)} · ${p.online ? '<b class="on">в сети</b>' : 'был(а) ' + esc(ago(p.lastSeen))}</span></div>
-        <div class="sp"></div>
-        <div class="pf-acts">${self ? `<button class="ghost" data-pf="edit">${SVG.edit}<span>Редактировать</span></button>` : rel}
-          ${!self && p.relation === 'friend' && A.room && !A.room.members.some(m => m.id === p.id) ? `<button class="ghost" data-pf="invite">${SVG.head}<span>Позвать в комнату</span></button>` : ''}
-          ${!self && p.relation === 'friend' && joinable ? `<button class="btn" data-pf="join">${SVG.head}<span>Слушать вместе</span></button>` : ''}
-          ${!self && p.relation === 'friend' ? `<button class="icon" data-pf="more" title="Ещё">${SVG.more}</button>` : ''}</div>
-      </div>
-      ${p.bio ? `<p class="pf-bio">${esc(p.bio)}</p>` : self ? '<p class="pf-bio muted">Расскажи о себе — нажми «Редактировать».</p>' : ''}
-      <div class="pf-stats"><span><b>${p.friendsCount}</b> ${plural(p.friendsCount, 'друг', 'друга', 'друзей').replace(/^\d+ /, '')}</span>
-        ${!self && p.mutual ? `<span><b>${p.mutual}</b> общих</span>` : ''}
-        <span>В Sonora с ${new Date(p.created).toLocaleDateString('ru-RU', {month: 'long', year: 'numeric'})}</span></div>
-      <div class="pf-grid">
-        <div class="pf-col">
-          ${st ? `<div class="card pf-now"><div class="pf-lbl">${st.playing ? '<span class="eqbars"><i></i><i></i><i></i></span> Сейчас слушает' : 'На паузе'}</div>
-            <div class="pf-track">${st.track.artwork ? `<img src="${esc(st.track.artwork)}" alt="">` : '<span class="ph"></span>'}<div><b>${esc(st.track.title)}</b><span>${esc(st.track.artist)}</span></div>
-            ${!self && st.track.source !== 'local' ? `<button class="ghost sm" data-pf="listen">${SVG.play}<span>Слушать тоже</span></button>` : ''}</div></div>` : ''}
-          <div class="card pf-show"><div class="pf-sec"><b>Любимые треки</b>${self ? '<button class="ghost sm" data-pf="showcase">Выбрать</button>' : ''}</div>
-            ${p.showcase && p.showcase.length ? `<div class="pf-tracks">${p.showcase.map((t, i) => `<button class="pf-t" data-sc="${i}"><span class="c">${t.artwork ? `<img src="${esc(t.artwork)}" alt="">` : ''}<i>${SVG.play}</i></span><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></button>`).join('')}</div>`
-              : `<p class="muted small">${self ? 'Покажи друзьям до 8 треков из своего избранного.' : 'Пока ничего не выбрано.'}</p>`}</div>
-        </div>
-        <div class="card pf-friends"><div class="pf-sec"><b>Друзья</b><span class="muted">${p.friendsCount}</span>${self ? '<button class="ghost sm" data-go="friends">Все</button>' : ''}</div>
-          ${p.friends && p.friends.length ? `<div class="pf-fr">${p.friends.map(f => `<button data-user="${esc(f.id)}" title="${esc(f.name)}">${av(f, 'md dot')}<span>${esc(f.name)}</span></button>`).join('')}</div>` : `<p class="muted small">${self ? 'Найди друзей во вкладке «Друзья».' : 'Пока нет друзей.'}</p>`}</div>
-      </div></div>`;
+    const box=$('#profileBody'); if (!box) return;
+    if (!logged()) return replaceView(box,guestBlock('Профиль появится после входа','Аватарка, баннер, любимые треки и друзья.'));
+    const p=A.profile;
+    if (!p) return replaceView(box,'<div class="pf-skel"><div class="skeleton" style="height:220px;border-radius:22px"></div></div>');
+    if (p.error) return replaceView(box,empty(p.error));
+    const created=new Date(p.created).toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
+    return socialPage(box,'profile',{p,created},{friends:p.friends});
   }
   async function profileAction(act, el) {
     const p = A.profile; if (!p) return;
@@ -455,50 +445,29 @@
   function guestBlock(title, text) {
     return `<div class="guest-block">${SVG.users}<h2>${esc(title)}</h2><p class="muted">${esc(text)}</p><div class="row-btns"><button class="btn" data-acc="login">Войти</button><button class="ghost" data-acc="register">Создать аккаунт</button></div></div>`;
   }
-  function friendCard(u, kind) {
-    const btns = {
-      friend: `${u.room && (!A.room || A.room.id !== u.room.id) ? `<button class="btn sm" data-fa="join" title="Комната «${esc(u.room.name)}»">${SVG.head}<span>Присоединиться</span></button>` : ''}
-        ${A.room && !A.room.members.some(m => m.id === u.id) && u.online ? `<button class="ghost sm" data-fa="invite">${SVG.head}<span>Позвать</span></button>` : ''}
-        ${u.status && u.status.track && u.status.track.source !== 'local' ? `<button class="icon" data-fa="listen" title="Включить тот же трек">${SVG.play}</button>` : ''}
-        <button class="icon" data-fa="more" title="Ещё">${SVG.more}</button>`,
-      incoming: `<button class="btn sm" data-fa="accept">${SVG.check}<span>Принять</span></button><button class="ghost sm" data-fa="decline">Отклонить</button>`,
-      outgoing: `<button class="ghost sm" data-fa="cancel">Отменить заявку</button>`,
-      none: `<button class="btn sm" data-fa="add">${SVG.plus}<span>Добавить</span></button>`,
-      friendS: `<button class="ghost sm" disabled>${SVG.check}<span>Друг</span></button>`,
-    }[kind] || '';
-    return `<div class="fr-card" data-uid="${esc(u.id)}">
-      <button class="fr-main" data-user="${esc(u.id)}">${av(u, 'md dot')}<div><b>${esc(u.name)}</b><span class="lg">@${esc(u.login)}</span>${kind === 'friend' ? statusLine(u) : ''}
-        ${kind === 'friend' && u.room ? `<span class="fr-room">${SVG.head} в комнате «${esc(u.room.name)}» · ${u.room.count}</span>` : ''}</div></button>
-      <div class="fr-acts">${btns}</div></div>`;
-  }
   function renderFriends() {
-    const box = $('#friendsBody'); if (!box) return;
-    if (!logged()) { box.innerHTML = guestBlock('Друзья появятся после входа', 'Добавляй друзей по логину, смотри, кто что слушает, и зови в комнату.'); return; }
-    const F = A.friends, on = F.friends.filter(f => f.online).length;
-    const tabs = [['friends', 'Друзья', F.friends.length], ['requests', 'Заявки', F.incoming.length], ['find', 'Найти', '']];
-    let body;
-    if (A.tab === 'friends') {
-      body = F.friends.length ? `<div class="fr-sub muted">${on ? `В сети — ${on}` : 'Сейчас никого нет в сети'}</div><div class="fr-list">${F.friends.map(f => friendCard(f, 'friend')).join('')}</div>`
-        : `<div class="guest-block">${SVG.users}<h2>Пока нет друзей</h2><p class="muted">Найди друга по логину или имени — он получит заявку.</p><div class="row-btns"><button class="btn" data-ftab="find">Найти друзей</button></div></div>`;
-    } else if (A.tab === 'requests') {
-      body = (F.incoming.length ? `<div class="fr-sub">Входящие</div><div class="fr-list">${F.incoming.map(f => friendCard(f, 'incoming')).join('')}</div>` : '')
-        + (F.outgoing.length ? `<div class="fr-sub">Отправленные</div><div class="fr-list">${F.outgoing.map(f => friendCard(f, 'outgoing')).join('')}</div>` : '')
-        || empty('Заявок нет');
-    } else {
-      body = `<div class="fr-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input class="field" id="frQ" placeholder="Логин или имя друга" value="${esc(A.q)}" spellcheck="false"></div>
-        <p class="muted small">Твой логин для друзей: <b class="mono">@${esc(A.me.login)}</b> <button class="link" data-copy="${esc(A.me.login)}">скопировать</button></p>
-        <div class="fr-list" id="frRes">${A.q ? (A.search.length ? A.search.map(u => friendCard(u, u.relation === 'friend' ? 'friendS' : u.relation)).join('') : empty('Никого не нашлось')) : ''}</div>`;
-    }
-    box.innerHTML = `<div class="head-row"><h1>Друзья</h1><div class="sp"></div><button class="ghost" data-user="${esc(A.me.id)}">${SVG.user}<span>Мой профиль</span></button></div>
-      <div class="fr-tabs">${tabs.map(([k, l, n]) => `<button data-ftab="${k}" class="${A.tab === k ? 'on' : ''}">${l}${n ? `<em${k === 'requests' ? ' class="hot"' : ''}>${n}</em>` : ''}</button>`).join('')}</div>${body}`;
-    const q = box.querySelector('#frQ');
-    if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); q.oninput = () => { A.q = q.value.trim(); clearTimeout(q._t); q._t = setTimeout(doSearch, 300); }; }
+    const box=$('#friendsBody'); if (!box) return;
+    if (!logged()) return replaceView(box,guestBlock('Друзья появятся после входа','Добавляй друзей по логину, смотри, кто что слушает, и зови в комнату.'));
+    const {friends,incoming,outgoing}=A.friends;
+    const groups=A.tab==='friends' ? {friends} : A.tab==='requests' ? {incoming,outgoing} : {search:A.search};
+    return socialPage(box,'friends',{tab:A.tab,q:A.q,total:friends.length,pending:incoming.length},groups,()=>{
+      const q=box.querySelector('#frQ');
+      if(!q) return;
+      q.focus();
+      q.setSelectionRange(q.value.length,q.value.length);
+      q.oninput=()=>{A.q=q.value.trim();clearTimeout(q._t);q._t=setTimeout(doSearch,300);};
+    });
   }
   async function doSearch() {
-    if (!A.q) { A.search = []; return renderFriends(); }
-    try { A.search = await net('GET', '/users/search?q=' + encodeURIComponent(A.q)); } catch (e) { A.search = []; toast(e.message, true); }
-    const res = $('#frRes');
-    if (res && S.view === 'friends' && A.tab === 'find') res.innerHTML = A.search.length ? A.search.map(u => friendCard(u, u.relation === 'friend' ? 'friendS' : u.relation)).join('') : empty('Никого не нашлось');
+    const q=A.q;
+    if (!q) { A.search=[]; return renderFriends(); }
+    let users=[];
+    try {users=await net('GET','/users/search?q='+encodeURIComponent(q));}
+    catch (e) {if (q===A.q) toast(e.message,true);}
+    if (A.q!==q || !logged()) return;
+    A.search=users;
+    const res=$('#frRes');
+    if (res && S.view==='friends' && A.tab==='find') return socialPage(res,'people',{q},{search:users});
   }
   async function friendAction(act, uid, el) {
     const all = [...A.friends.friends, ...A.friends.incoming, ...A.friends.outgoing, ...A.search];
@@ -706,51 +675,26 @@
   }
 
   function renderRoom() {
-    const box = $('#roomBody'); if (!box) return;
-    if (!logged()) { box.innerHTML = guestBlock('Слушайте музыку вместе', 'Создай комнату, позови друга — и треки будут играть у вас одновременно.'); return; }
-    if (!A.room) {
-      const inRooms = A.friends.friends.filter(f => f.room);
-      box.innerHTML = `<div class="rm-hero">
-        <div class="rm-hero-t"><span class="rm-ic">${SVG.head}</span><h1>Слушать вместе</h1><p class="muted">Один трек, одна перемотка, одна пауза — у всех в комнате одновременно. Плюс чат, чтобы обсудить.</p></div>
-        <div class="rm-cards">
-          <div class="card rm-card"><b>Создать комнату</b><input class="field" id="rmName" maxlength="60" placeholder="Комната ${esc(A.me.name)}">
-            <label class="rm-opt"><button class="toggle" id="rmHostOnly"></button><span>Управляю только я<small>иначе переключать треки может любой участник</small></span></label>
-            <button class="btn" data-rm="create">${SVG.plus}<span>Создать</span></button></div>
-          <div class="card rm-card"><b>Войти по коду</b><input class="field code-in" id="rmCode" maxlength="8" placeholder="ABC123" spellcheck="false">
-            <p class="muted small">Код показан у создателя комнаты.</p><button class="ghost" data-rm="join">Войти</button></div>
-        </div>
-        ${inRooms.length ? `<div class="fr-sub">Друзья в комнатах</div><div class="fr-list">${inRooms.map(f => friendCard(f, 'friend')).join('')}</div>` : ''}
-      </div>`;
-      const code = box.querySelector('#rmCode');
-      code.oninput = () => { code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
-      code.onkeydown = e => { if (e.key === 'Enter') joinRoom({code: code.value}); };
-      box.querySelector('#rmHostOnly').onclick = e => e.currentTarget.classList.toggle('on');
-      return;
+    const box=$('#roomBody'); if(!box) return;
+    if(!logged()) return replaceView(box,guestBlock('Слушайте музыку вместе','Создай комнату, позови друга — и треки будут играть у вас одновременно.'));
+    const r=A.room;
+    if(!r){
+      return socialPage(box,'room',{},{friends:A.friends.friends.filter(f=>f.room)},()=>{
+        const code=box.querySelector('#rmCode');
+        code.oninput=()=>{code.value=code.value.toUpperCase().replace(/[^A-Z0-9]/g,'');};
+        code.onkeydown=e=>{if(e.key==='Enter')joinRoom({code:code.value});};
+        box.querySelector('#rmHostOnly').onclick=e=>e.currentTarget.classList.toggle('on');
+      });
     }
-    const r = A.room, host = isHost();
-    A.unread = 0; renderBadges();
-    box.innerHTML = `<div class="head-row rm-head"><div><h1>${esc(r.name)}</h1>
-        <span class="muted">${plural(r.members.length, 'участник', 'участника', 'участников')} · ${r.open ? 'управляют все' : 'управляет хозяин'}</span></div><div class="sp"></div>
-        <button class="code-chip" data-copy="${esc(r.code)}" title="Скопировать код">${esc(r.code)}${SVG.copy}</button>
-        <button class="btn" data-rm="invite">${SVG.plus}<span>Позвать</span></button>
-        ${host ? `<button class="icon" data-rm="settings" title="Настройки комнаты">${SVG.gear}</button>` : ''}
-        <button class="ghost" data-rm="leave">${SVG.out}<span>Выйти</span></button></div>
-      <div class="rm-grid">
-        <div class="rm-left">
-          <div class="card rm-now" id="rmNow"></div>
-          <div class="card rm-members"><div class="pf-sec"><b>В комнате</b></div>
-            ${r.members.map(m => `<div class="rm-m">${av(m, 'sm dot')}<button class="link" data-user="${esc(m.id)}">${esc(m.name)}</button>${m.id === r.host ? `<span class="crown" title="Хозяин комнаты">${SVG.crown}</span>` : ''}${m.id === A.me.id ? '<span class="muted small">это ты</span>' : ''}<div class="sp"></div>
-              ${host && m.id !== A.me.id ? `<button class="icon sm" data-mm="${esc(m.id)}" title="Действия">${SVG.more}</button>` : ''}</div>`).join('')}</div>
-        </div>
-        <div class="card rm-chat"><div class="pf-sec"><b>Чат</b></div><div class="chat-list" id="chatList"></div>
-          <form class="chat-in" id="chatForm"><button type="button" class="icon" id="chatShare" title="Поделиться текущим треком">${SVG.heart}</button><input class="field" id="chatText" maxlength="500" placeholder="Сообщение…" autocomplete="off"><button class="icon send" type="submit" title="Отправить">${SVG.send}</button></form></div>
-      </div>`;
-    renderRoomNow();
-    const list = box.querySelector('#chatList');
-    list.innerHTML = (r.chat || []).map(chatMsg).join('') || '<div class="chat-empty muted small">Здесь пока тихо. Напиши первым!</div>';
-    list.scrollTop = list.scrollHeight;
-    box.querySelector('#chatForm').onsubmit = e => { e.preventDefault(); sendChat(); };
-    box.querySelector('#chatShare').onclick = () => sendChat(true);
+    A.unread=0; renderBadges();
+    return socialPage(box,'room',{},{members:r.members},()=>{
+      renderRoomNow();
+      const list=box.querySelector('#chatList');
+      list.innerHTML=(r.chat || []).map(chatMsg).join('') || '<div class="chat-empty muted small">Здесь пока тихо. Напиши первым!</div>';
+      list.scrollTop=list.scrollHeight;
+      box.querySelector('#chatForm').onsubmit=e=>{e.preventDefault(); sendChat();};
+      box.querySelector('#chatShare').onclick=()=>sendChat(true);
+    });
   }
   function renderRoomNow() {
     const el = $('#rmNow'); if (!el || !A.room) return;

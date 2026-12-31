@@ -1,6 +1,7 @@
 //! Build views without repeating the full track template or SVGs in IPC.
 //! Only fixed markup is trusted. All user fields are escaped before assembly.
 use super::*;
+mod social;
 use controls::escape;
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -45,13 +46,16 @@ fn duration(ms: f64) -> String {
         format!("{h}:{m:02}:{s:02}")
     }
 }
+fn decline(n: u64, words: [&str; 3]) -> &str {
+    match (n % 10, n % 100) {
+        (_, 11..=14) => words[2],
+        (1, _) => words[0],
+        (2..=4, _) => words[1],
+        _ => words[2],
+    }
+}
 fn count(n: u64) -> String {
-    let noun = match (n % 10, n % 100) {
-        (_, 11..=14) => "треков",
-        (1, _) => "трек",
-        (2..=4, _) => "трека",
-        _ => "треков",
-    };
+    let noun = decline(n, ["трек", "трека", "треков"]);
     format!("{n} {noun}")
 }
 fn short(v: &V) -> String {
@@ -450,6 +454,7 @@ fn downloads(data: &V) -> String {
 }
 pub fn render(data: &V) -> Result<V> {
     let html = match s(&data["view"]) {
+        name @ ("profile" | "friends" | "room" | "people") => social::render(name, data)?,
         "playlist" => return Ok(playlist(data)),
         "list" => return Ok(rows(data, false)),
         "queue" => return Ok(rows(data, true)),
