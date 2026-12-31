@@ -46,6 +46,9 @@ module.exports = async function checkSettings(select, until, folder) {
     click('.dd-menu [data-i="'+index+'"]');
     await stored(key,value);
   }
+  for(const field of document.querySelectorAll('#setFilter,#bar button,#settingsBody [data-set]')) {
+    check(field.getBoundingClientRect().right<=innerWidth+1,'clipped '+(field.dataset.set||field.id||field.className));
+  }
   await toggle('panelGlass');
   await edit('panelOpacity',50);
   await toggle('panelGlass');

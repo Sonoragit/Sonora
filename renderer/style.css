@@ -317,7 +317,20 @@ body.view-now .bar{display:none}
 .bar-seek{display:flex;align-items:center;gap:10px;width:100%;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .bar-seek .pbar{flex:1}
 .bar-right{display:flex;align-items:center;gap:6px;justify-content:flex-end}
-.bar-right .range{width:110px}
+.bar-right .range{width:110px;min-width:0}
+
+/* Keep the player from widening the app grid beyond a tiled window. */
+@media (max-width:1015px){
+  #bar{grid-template-columns:minmax(154px,1fr) minmax(222px,1.6fr) minmax(144px,1fr)}
+}
+@media (max-width:870px){
+  .side{grid-row:1}
+  #bar{grid-column:1/-1}
+  .set-row:not(.wide){flex-wrap:wrap;gap:8px 14px}
+  .set-row:not(.wide) .lbl{flex-basis:150px}
+  .set-row .ctl,.set-row .seg,.set-row .swatches{max-width:100%;flex-wrap:wrap}
+  #setFilter{min-width:0}
+}
 
 /* мини-плеер */
 .mini{display:none}

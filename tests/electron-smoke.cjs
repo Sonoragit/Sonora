@@ -14,7 +14,7 @@ app.disableHardwareAcceleration();
 fs.writeFileSync(join(dir,'settings.json'),JSON.stringify({
   accHost:false,accSkip:true,discordRpc:false,discordClientId:'invalid',
   globalHotkeys:false,closeToTray:false,
-  animations:false,resume:false,startView:'library'
+  animations:false,resume:false,startView:'library',bounds:{x:0,y:0,width:943,height:800}
 }));
 
 // Three seconds of silent mono PCM for exercising media delivery and seeking.
