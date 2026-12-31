@@ -9,6 +9,7 @@ use std::{
 mod controls;
 mod desktop;
 mod discord;
+mod export;
 mod lyrics;
 mod media;
 mod playlist;
@@ -58,6 +59,9 @@ fn main() -> Result<()> {
     let mode = args.next().ok_or("missing mode")?;
     let dir = std::path::PathBuf::from(args.next().ok_or("missing data directory")?);
     fs::create_dir_all(&dir)?;
+    if mode == "export" {
+        return export::run(&dir, io::stdin().lock());
+    }
     let mut server = match mode.to_str() {
         Some("server") => Some(server::Server::open(&dir)?),
         Some("desktop") => None,

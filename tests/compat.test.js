@@ -238,3 +238,46 @@ test('Electron main entry, native initialization, IPC and orderly exit', {timeou
   }
   assert.equal(JSON.parse(fs.readFileSync(join(dir,'settings.json'))).theme,'light');
 });
+
+test('streamed exports preserve media bytes, ID3, artwork and concurrent names',async t=>{
+  const folder=temp(t);
+  const track={artist:'Группа',title:'Тест / файл',album:'Пример',genre:'Тест'};
+  const options={kind:'audio',track};
+  const media=Buffer.alloc(600000,50);
+  const cover=Buffer.alloc(512,0);
+  cover.write('GIF');
+  const chunks=[Buffer.alloc(0),Buffer.from('ID3\x03\0\0\0\0\0\x02xx'),media.subarray(0,2),media.subarray(2)];
+  let total=0;
+  const results=await Promise.all([
+    native.exportFile(folder,options,chunks,cover,n=>{total+=n;}),
+    native.exportFile(folder,options,chunks,cover)
+  ]);
+  assert.equal(total,media.length+12);
+  assert.notEqual(results[0].path,results[1].path);
+  assert.deepEqual(fs.readdirSync(folder).sort(),['Группа - Тест файл (2).mp3','Группа - Тест файл.mp3']);
+  for(const r of results) {
+    const bytes=fs.readFileSync(r.path);
+    assert.equal(r.ext,'mp3');
+    assert.equal(r.size,bytes.length);
+    assert.deepEqual(bytes.subarray(-media.length),media);
+    assert.equal(bytes.lastIndexOf('ID3'),0);
+  }
+  const core=native('desktop',folder);
+  try {
+    const [file]=await core.call('addPaths',[results[0].path]);
+    for (const key of Object.keys(track)) assert.equal(file[key],track[key]);
+    assert.match(file.artwork,/\.gif\?v=/);
+  } finally {await core.close();}
+  const copy=await native.exportFile(folder,{kind:'copy',track,ext:'.flac'},Readable.toWeb(Readable.from([media])));
+  assert.deepEqual(fs.readFileSync(copy.path),media);
+  const art=await native.exportFile(folder,{kind:'cover',track},[cover]);
+  assert.equal(art.ext,'gif');
+  assert.deepEqual(fs.readFileSync(art.path),cover);
+});
+test('interrupted export never publishes a partial file',async t=>{
+  const folder=temp(t), options={kind:'copy',ext:'wav',track:{title:'Test'}};
+  async function* broken() {yield Buffer.alloc(300000); throw Error('interrupted');}
+  await assert.rejects(native.exportFile(folder,options,broken()),/interrupted/);
+  await assert.rejects(native.exportFile(folder,{...options,ext:'../../test'},[Buffer.alloc(512)]));
+  assert.deepEqual(fs.readdirSync(folder),[]);
+});

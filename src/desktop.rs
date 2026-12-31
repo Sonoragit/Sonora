@@ -227,6 +227,14 @@ pub fn add_paths(dir: &Path, paths: &V) -> V {
 }
 pub fn handle(dir: &Path, op: &str, data: V) -> Result<V> {
     match op {
+        "mediaKind" => {
+            let head = list(&data)
+                .iter()
+                .take(189)
+                .map(|x| num(x) as u8)
+                .collect::<Vec<_>>();
+            Ok(json!(export::detect(&head)))
+        }
         "media" => media::resolve(&data),
         "accent" => Ok(media::accent(&data)),
         "queue" => queue::apply(&data),

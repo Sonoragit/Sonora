@@ -3,9 +3,10 @@
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const {exportFile} = require('./native');
 
 module.exports = function install(ctx) {
-  const {H, net, shell, getSettings, downloadDir, downloads, pushDownloads, safeName, getTrack, sc, SCError, DATA, UA} = ctx;
+  const {H, net, shell, getSettings, downloadDir, downloads, pushDownloads, getTrack, sc, SCError, DATA, UA} = ctx;
   const BROWSER = {'User-Agent': UA, Accept: '*/*'};
 
   async function get(url, {headers = {}, timeout = 30000, as = 'buf'} = {}) {
@@ -32,12 +33,6 @@ module.exports = function install(ctx) {
     if (/userapi\.com|vkuserphoto|vk\.(com|me)/.test(u)) return [u.replace(/size=\d+x\d+/, 'size=1200x1200'), u];
     return [u];
   }
-  function imgExt(b) {
-    if (b[0] === 0x89 && b[1] === 0x50) return '.png';
-    if (b[0] === 0x47 && b[1] === 0x49) return '.gif';
-    if (b.slice(8, 12).toString() === 'WEBP') return '.webp';
-    return '.jpg';
-  }
   function localCover(url) {
     const m = /^sonora:\/\/media\/([^.?]+)/.exec(url || '');
     if (!m) return null;
@@ -54,54 +49,12 @@ module.exports = function install(ctx) {
     return null;
   }
 
-  function targetFile(t, ext) {
-    const dir = downloadDir(); fs.mkdirSync(dir, {recursive: true});
-    const s = getSettings();
-    const base = safeName((s.fileTemplate || '{artist} - {title}')
-      .replace(/\{artist\}/g, t.artist || '').replace(/\{title\}/g, t.title || '')
-      .replace(/\{genre\}/g, t.genre || '').replace(/\{id\}/g, t.id || ''));
-    let file = path.join(dir, base + ext), n = 2;
-    while (fs.existsSync(file)) file = path.join(dir, `${base} (${n++})${ext}`);
-    return file;
+  function writeMedia(t, kind, parts, {cover,ext,progress} = {}) {
+    return exportFile(downloadDir(), {track:t, template:getSettings().fileTemplate, kind, ext}, parts, cover, progress);
   }
   function finish(d, file) {
     d.state = 'done'; d.file = path.basename(file); d.path = file; d.done = d.total = d.total || 1;
     if (getSettings().openAfterDownload) shell.showItemInFolder(file);
-  }
-
-  /* ---------- ID3v2.3: название, исполнитель, альбом, обложка ---------- */
-  function syncsafe(n) { return Buffer.from([(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f]); }
-  function frame(id, body) {
-    const h = Buffer.alloc(10); h.write(id, 0, 'latin1'); h.writeUInt32BE(body.length, 4);
-    return Buffer.concat([h, body]);
-  }
-  function textFrame(id, s) {
-    // кодировка 1 = UTF-16 с BOM — так кириллицу понимает и проводник Windows, и любые плееры
-    const b = Buffer.from('\uFEFF' + String(s), 'utf16le');
-    return frame(id, Buffer.concat([Buffer.from([1]), b]));
-  }
-  function id3(t, cover) {
-    const fr = [];
-    if (t.title) fr.push(textFrame('TIT2', t.title));
-    if (t.artist) fr.push(textFrame('TPE1', t.artist));
-    if (t.album) fr.push(textFrame('TALB', t.album));
-    if (t.genre) fr.push(textFrame('TCON', t.genre));
-    if (t.url) fr.push(frame('WXXX', Buffer.concat([Buffer.from([0, 0]), Buffer.from(t.url, 'latin1')])));
-    if (cover && cover.length) {
-      const mime = imgExt(cover) === '.png' ? 'image/png' : 'image/jpeg';
-      fr.push(frame('APIC', Buffer.concat([Buffer.from([0]), Buffer.from(mime + '\0', 'latin1'), Buffer.from([3, 0]), cover])));
-    }
-    const body = Buffer.concat(fr);
-    return Buffer.concat([Buffer.from('ID3'), Buffer.from([3, 0, 0]), syncsafe(body.length), body]);
-  }
-  // убираем родной ID3v2 из начала потока, чтобы не было двух тегов
-  function stripId3(b) {
-    let o = 0;
-    while (b.length - o > 10 && b.slice(o, o + 3).toString('latin1') === 'ID3') {
-      const sz = ((b[o + 6] & 0x7f) << 21) | ((b[o + 7] & 0x7f) << 14) | ((b[o + 8] & 0x7f) << 7) | (b[o + 9] & 0x7f);
-      o += 10 + sz + (b[o + 5] & 0x10 ? 10 : 0);
-    }
-    return o ? b.subarray(o) : b;
   }
 
   /* ---------- HLS: плейлист, расшифровка AES-128, склейка ---------- */
@@ -134,11 +87,7 @@ module.exports = function install(ctx) {
     const keys = new Map();
     const keyFor = async k => { if (!keys.has(k.url)) keys.set(k.url, await get(k.url)); return keys.get(k.url); };
     d.unit = 'seg'; d.total = pl.segs.length; d.done = 0; pushDownloads();
-    const out = new Array(pl.segs.length);
-    let next = 0;
-    const worker = async () => {
-      while (next < pl.segs.length) {
-        const i = next++, s = pl.segs[i];
+    const segment = async s => {
         let buf = null;
         for (let a = 0; a < 3 && !buf; a++) { try { buf = await get(s.url, {timeout: 45000}); } catch (e) { if (a === 2) throw e; } }
         if (s.key && s.key.method === 'AES-128') {
@@ -146,60 +95,17 @@ module.exports = function install(ctx) {
           const dc = crypto.createDecipheriv('aes-128-cbc', await keyFor(s.key), iv);
           buf = Buffer.concat([dc.update(buf), dc.final()]);
         } else if (s.key) throw new SCError('Этот поток защищён — скачать его нельзя.');
-        out[i] = buf; d.done++; pushDownloads();
-      }
+        d.done++; pushDownloads();
+        return buf;
     };
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    const init = pl.map ? await get(pl.map) : null;
-    return {data: Buffer.concat(init ? [init, ...out] : out), fmp4: !!init};
-  }
-
-  // MPEG-TS → чистый аудиопоток (MP3 или AAC/ADTS), без ffmpeg
-  function demuxTs(b) {
-    let pmt = -1, audio = -1, type = 0;
-    const parts = [];
-    let pes = null;
-    const flush = () => {
-      if (!pes || !pes.length) return;
-      const p = Buffer.concat(pes); pes = null;
-      if (p[0] !== 0 || p[1] !== 0 || p[2] !== 1) return;
-      parts.push(p.subarray(9 + p[8]));
-    };
-    for (let o = 0; o + 188 <= b.length; o += 188) {
-      if (b[o] !== 0x47) { const n = b.indexOf(0x47, o + 1); if (n < 0) break; o = n - 188; continue; }
-      const pusi = b[o + 1] & 0x40, pid = ((b[o + 1] & 0x1f) << 8) | b[o + 2], afc = (b[o + 3] >> 4) & 3;
-      let p = o + 4;
-      if (afc === 2) continue;
-      if (afc === 3) p += 1 + b[p];
-      if (p >= o + 188) continue;
-      const pay = b.subarray(p, o + 188);
-      if (pid === 0 && pusi) {
-        const t = pay.subarray(1 + pay[0]);
-        const len = ((t[1] & 0x0f) << 8) | t[2];
-        for (let i = 8; i + 4 <= 3 + len - 4; i += 4) { const prog = (t[i] << 8) | t[i + 1]; if (prog) { pmt = ((t[i + 2] & 0x1f) << 8) | t[i + 3]; break; } }
-      } else if (pid === pmt && pusi && audio < 0) {
-        const t = pay.subarray(1 + pay[0]);
-        const len = ((t[1] & 0x0f) << 8) | t[2], pil = ((t[10] & 0x0f) << 8) | t[11];
-        for (let i = 12 + pil; i + 5 <= 3 + len - 4;) {
-          const st = t[i], epid = ((t[i + 1] & 0x1f) << 8) | t[i + 2], el = ((t[i + 3] & 0x0f) << 8) | t[i + 4];
-          if ([0x03, 0x04, 0x0f, 0x11].includes(st)) { audio = epid; type = st; break; }
-          i += 5 + el;
-        }
-      } else if (pid === audio) {
-        if (pusi) { flush(); pes = [pay]; } else if (pes) pes.push(pay);
+    async function* parts() {
+      if (pl.map) yield await get(pl.map);
+      // Retain at most one group of four segments, in playback order.
+      for (let i=0; i<pl.segs.length; i+=4) {
+        yield* await Promise.all(pl.segs.slice(i,i+4).map(segment));
       }
     }
-    flush();
-    if (audio < 0 || !parts.length) throw new SCError('Не удалось разобрать аудиопоток.');
-    return {data: Buffer.concat(parts), ext: type === 0x03 || type === 0x04 ? '.mp3' : '.aac'};
-  }
-  function sniff(b) {
-    if (b[0] === 0x47 && b[188] === 0x47) return 'ts';
-    if (b.slice(0, 3).toString('latin1') === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0)) return 'mp3';
-    if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'aac';
-    if (b.slice(4, 8).toString('latin1') === 'ftyp' || b.slice(4, 8).toString('latin1') === 'styp') return 'm4a';
-    if (b.slice(0, 4).toString('latin1') === 'OggS') return 'ogg';
-    return 'mp3';
+    return {parts:parts(), fmp4:!!pl.map};
   }
 
   /* ---------- откуда брать звук ---------- */
@@ -230,7 +136,7 @@ module.exports = function install(ctx) {
       try {
         const r = await get(mp3, {as: 'res', timeout: 10000, headers: {Range: 'bytes=0-15'}});
         const head = Buffer.from(await r.arrayBuffer());
-        if (/audio|octet/.test(r.headers.get('content-type') || '') && sniff(head) === 'mp3') return {url: mp3, hls: false};
+        if (/audio|octet/.test(r.headers.get('content-type') || '') && await ctx.native('mediaKind',Array.from(head.subarray(0,189))) === 'mp3') return {url: mp3, hls: false};
       } catch (e) { /* нет — значит HLS */ }
     }
     return {url: s.url, hls: true};
@@ -240,35 +146,26 @@ module.exports = function install(ctx) {
     try {
       if (t.source === 'local') {
         if (!t.path || !fs.existsSync(t.path)) throw new SCError('Файл не найден на диске.');
-        const file = targetFile(t, path.extname(t.path) || '.mp3');
         d.total = fs.statSync(t.path).size; pushDownloads();
-        await fs.promises.copyFile(t.path, file);
-        return finish(d, file);
-      }
-      const src = t.source === 'vk' ? await vkSource(t) : await scSource(t.id);
-      let data, kind;
-      if (src.hls) {
-        const r = await hlsFetch(src.url, d);
-        kind = r.fmp4 ? 'm4a' : sniff(r.data);
-        data = r.data;
-        if (kind === 'ts') { const x = demuxTs(data); data = x.data; kind = x.ext.slice(1); }
+        const result = await writeMedia(t,'copy',fs.createReadStream(t.path),{ext:path.extname(t.path) || '.mp3',
+          progress:n=>{d.done+=n;pushDownloads();}});
+        finish(d,result.path);
       } else {
-        const r = await get(src.url, {as: 'res', timeout: 180000});
-        d.total = +(r.headers.get('content-length') || 0);
-        const chunks = [], reader = r.body.getReader();
-        for (;;) { const {done, value} = await reader.read(); if (done) break; chunks.push(Buffer.from(value)); d.done += value.length; pushDownloads(); }
-        data = Buffer.concat(chunks); kind = sniff(data);
+        const src = t.source === 'vk' ? await vkSource(t) : await scSource(t.id);
+        let parts, fmp4 = false, progress;
+        if (src.hls) {
+          ({parts,fmp4} = await hlsFetch(src.url,d));
+        } else {
+          const r = await get(src.url,{as:'res',timeout:180000});
+          d.total = +(r.headers.get('content-length') || 0);
+          parts = r.body;
+          progress = n=>{d.done+=n;pushDownloads();};
+        }
+        const cover = fmp4 ? null : await fetchCover(t.artwork).catch(()=>null);
+        const result = await writeMedia(t,fmp4 ? 'fmp4' : 'audio',parts,{cover,progress});
+        if (result.ext !== 'mp3') d.note = 'У источника нет MP3 — сохранено в ' + result.ext.toUpperCase();
+        finish(d,result.path);
       }
-      if (kind === 'ogg') kind = 'opus';
-      if (kind !== 'mp3') d.note = 'У источника нет MP3 — сохранено в ' + kind.toUpperCase();
-      const file = targetFile(t, '.' + kind);
-      if (kind === 'mp3') {
-        const cover = await fetchCover(t.artwork).catch(() => null);
-        data = Buffer.concat([id3(t, cover), stripId3(data)]);
-      }
-      await fs.promises.writeFile(file + '.part', data);
-      fs.renameSync(file + '.part', file);
-      finish(d, file);
     } catch (e) {
       d.state = 'error'; d.error = e instanceof SCError ? e.message : 'Ошибка загрузки: ' + e.message;
     }
@@ -278,10 +175,9 @@ module.exports = function install(ctx) {
     try {
       const b = await fetchCover(t.artwork);
       if (!b) throw new SCError('У этого трека нет обложки.');
-      const file = targetFile(t, imgExt(b));
-      await fs.promises.writeFile(file, b);
-      d.total = d.done = b.length;
-      finish(d, file);
+      const result = await writeMedia(t,'cover',[b]);
+      d.total = d.done = result.size;
+      finish(d,result.path);
     } catch (e) {
       d.state = 'error'; d.error = e instanceof SCError ? e.message : 'Не удалось сохранить обложку: ' + e.message;
     }

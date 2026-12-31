@@ -172,23 +172,11 @@ async function runDownload(d, id) {
     const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i);
     let ext = path.extname(m ? decodeURIComponent(m[1]) : new URL(link).pathname);
     if (!/^\.[A-Za-z0-9]{2,5}$/.test(ext || '')) ext = '.mp3';
-    const dir = downloadDir(); fs.mkdirSync(dir, {recursive: true});
-    const base = safeName((settings.fileTemplate || '{artist} - {title}')
-      .replace(/\{artist\}/g, (t.user || {}).username || '').replace(/\{title\}/g, t.title || '')
-      .replace(/\{genre\}/g, t.genre || '').replace(/\{id\}/g, t.id));
-    let file = path.join(dir, base + ext), n = 2;
-    while (fs.existsSync(file)) file = path.join(dir, `${base} (${n++})${ext}`);
-    d.total = +(r.headers.get('content-length') || 0); d.file = path.basename(file); d.path = file;
-    const out = fs.createWriteStream(file + '.part');
-    const reader = r.body.getReader();
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      if (!out.write(Buffer.from(value))) await new Promise(res => out.once('drain', res));
-      d.done += value.length; pushDownloads();
-    }
-    await new Promise((res, rej) => out.end(err => err ? rej(err) : res()));
-    fs.renameSync(file + '.part', file);
+    d.total = +(r.headers.get('content-length') || 0);
+    const {path:file} = await require('./native').exportFile(downloadDir(),{
+      kind:'copy', track:{...t,artist:t.user?.username}, template:settings.fileTemplate, ext
+    },r.body,null,n=>{d.done+=n;pushDownloads();});
+    d.file = path.basename(file); d.path = file;
     d.state = 'done';
     if (settings.openAfterDownload) shell.showItemInFolder(file);
   } catch (e) {
@@ -563,7 +551,7 @@ H.vkStream = async (vkId) => {
 };
 
 // скачивание любых треков в MP3, обложки и тексты песен
-require('./extras')({native:(op,data) => core.call(op,data), H, net, shell, getSettings: () => settings, downloadDir, downloads, pushDownloads, safeName, getTrack, sc, SCError, DATA, UA});
+require('./extras')({native:(op,data) => core.call(op,data), H, net, shell, getSettings: () => settings, downloadDir, downloads, pushDownloads, getTrack, sc, SCError, DATA, UA});
 
 let win = null, tray = null, quitting = false, mini = false, normalBounds = null;
 let playerState = {title: '', artist: '', playing: false};
