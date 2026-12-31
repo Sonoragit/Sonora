@@ -1,7 +1,8 @@
 'use strict';
 // Run with Electron from the source tree. Never use the listener's real
 // settings, media library, RPC credentials or server database.
-const {app} = require('electron');
+const {app,dialog,globalShortcut} = require('electron');
+const checkSettings = require('./settings-ui.cjs');
 const fs = require('node:fs');
 const {join} = require('node:path');
 const {tmpdir} = require('node:os');
@@ -11,7 +12,8 @@ app.setPath('sessionData',dir);
 app.commandLine.appendSwitch('mute-audio');
 app.disableHardwareAcceleration();
 fs.writeFileSync(join(dir,'settings.json'),JSON.stringify({
-  accHost:false,accSkip:true,discordRpc:false,globalHotkeys:false,closeToTray:false,
+  accHost:false,accSkip:true,discordRpc:false,discordClientId:'invalid',
+  globalHotkeys:false,closeToTray:false,
   animations:false,resume:false,startView:'library'
 }));
 
@@ -32,10 +34,37 @@ wav.write('data',36);
 wav.writeUInt32LE(wav.length-44,40);
 fs.writeFileSync(file,wav);
 
-async function exercise(file,base) {
+// Keep system shortcuts available to other programs.
+globalShortcut.register=()=>true;
+
+// Use isolated paths instead of interactive native pickers. All file I/O
+// (including theme and library export/import) goes through the real core.
+const folder=join(dir,'downloads');
+fs.mkdirSync(folder);
+const library=join(dir,'library-test.json'), theme=join(dir,'theme-test.json');
+const picks=new Map([
+  ['Папка для загрузок',folder],
+  ['Фоновое изображение',join(__dirname,'../assets/icon.png')],
+  ['Импорт библиотеки',library],['Импорт темы',theme]
+]);
+dialog.showOpenDialog=async (_win,{title})=>{
+  if (!picks.has(title)) throw Error('Unexpected picker: '+title);
+  return {canceled:false,filePaths:[picks.get(title)]};
+};
+dialog.showSaveDialog=async (_win,{title})=>{
+  if (!['Экспорт библиотеки','Экспорт темы'].includes(title)) throw Error('Unexpected save dialog');
+  return {canceled:false,filePath:title==='Экспорт темы' ? theme : library};
+};
+
+async function exercise(file,base,folder,checkSettings) {
   const select = q=>document.querySelector(q);
+  const errors=[];
+  window.addEventListener('error',e=>errors.push(e.message));
+  window.addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
+
   async function until(test,step) {
     for(let i=0;i<200;i++){
+      if(errors.length) throw Error(step+' — '+errors.join(' | '));
       if(test()) return;
       await new Promise(resolve=>setTimeout(resolve,50));
     }
@@ -75,6 +104,7 @@ async function exercise(file,base) {
   select('nav [data-view=settings]').click();
   await until(()=>select('#settingsBody [data-set]'),'settings');
   await until(()=>select('[data-tcard="preset:5"]') && select('.uicard.on'),'appearance options');
+  await checkSettings(select,until,folder);
   select('[data-tcard="preset:5"]').click();
   await until(()=>document.body.dataset.theme==='amoled' && select('[data-set="theme"]')?.value==='amoled','apply preset');
   const snapshot=await window.sd.call('theme',{kind:'save',name:'Тест'});
@@ -118,7 +148,8 @@ app.once('browser-window-created',(_event,win)=>{
         const response=await fetch(base+'/auth/register',{method:'POST',
           body:JSON.stringify({login:'offline',name:'Тест <профиль>',password:'local-test'})});
         if(!response.ok) throw Error('isolated account setup failed');
-        ok=await win.webContents.executeJavaScript('('+exercise.toString()+')(...'+JSON.stringify([file,base])+')',true);
+        const params=JSON.stringify([file,base,folder]);
+        ok=await win.webContents.executeJavaScript('('+exercise.toString()+')(...'+params+', '+checkSettings.toString()+')',true);
       } finally {await server.close();}
       if (!ok) throw Error('Incomplete renderer check');
       console.log('Electron smoke test passed');

@@ -169,7 +169,7 @@ function hidePop() { pop.classList.add('hidden'); }
 
 /* ---------- красивые выпадающие списки вместо системных (системный рисовался белым) ---------- */
 const ddMenu = document.createElement('div'); ddMenu.className = 'dd-menu hidden'; document.body.appendChild(ddMenu);
-let ddSel = null;
+let ddSel = null, ddAnchor = null;
 function ddLabel(sel) { const o = sel.options[sel.selectedIndex]; return o ? o.textContent : ''; }
 function enhanceSelects(root = document) {
   root.querySelectorAll('select.field:not(.dd-src)').forEach(sel => {
@@ -192,27 +192,50 @@ function ddPick(sel, i) {
   sel.dispatchEvent(new Event('change', {bubbles: true}));
 }
 function openDd(sel) {
+  if (ddSel) closeDd();
   ddSel = sel; sel._dd.classList.add('open');
   ddMenu.innerHTML = [...sel.options].map((o, i) => `<button type="button" class="${i === sel.selectedIndex ? 'on' : ''}" data-i="${i}"><span>${esc(o.textContent)}</span><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg></button>`).join('');
   ddMenu.classList.remove('hidden');
   const r = sel._dd.getBoundingClientRect(), h = ddMenu.offsetHeight;
+  ddAnchor = r;
   ddMenu.style.minWidth = r.width + 'px';
   ddMenu.style.left = clamp(r.left, 8, innerWidth - ddMenu.offsetWidth - 8) + 'px';
   ddMenu.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
-  ddMenu.querySelector('.on')?.scrollIntoView({block: 'nearest'});
+  const selected = ddMenu.querySelector('.on');
+  ddMenu.scrollTop = selected ? Math.max(0, selected.offsetTop + selected.offsetHeight - ddMenu.clientHeight) : 0;
 }
-function closeDd() { if (ddSel?._dd) ddSel._dd.classList.remove('open'); ddSel = null; ddMenu.classList.add('hidden'); }
+function closeDd() { if (ddSel?._dd) ddSel._dd.classList.remove('open'); ddSel = ddAnchor = null; ddMenu.classList.add('hidden'); }
 ddMenu.onclick = e => { const b = e.target.closest('[data-i]'); if (!b || !ddSel) return; const sel = ddSel; closeDd(); ddPick(sel, +b.dataset.i); };
 document.addEventListener('mousedown', e => { if (ddSel && !ddMenu.contains(e.target) && !e.target.closest('.dd')) closeDd(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && ddSel) closeDd(); }, true);
-addEventListener('resize', closeDd); document.addEventListener('scroll', e => { if (ddSel && !ddMenu.contains(e.target)) closeDd(); }, true);
+addEventListener('resize', closeDd);
+document.addEventListener('scroll', e => {
+  if (!ddSel || ddMenu.contains(e.target)) return;
+  // A scroll queued before the click can arrive after the menu opens.
+  const rect = ddSel._dd.getBoundingClientRect();
+  if (!ddSel.isConnected || Math.abs(rect.top - ddAnchor.top) > 1 || Math.abs(rect.left - ddAnchor.left) > 1) closeDd();
+}, true);
 document.addEventListener('mousedown', e => { if (!pop.contains(e.target) && !e.target.closest('#moreBtn,#npAdd,[data-act=menu]')) hidePop(); });
 
 function modal(html, onMount) {
-  $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden');
-  if (onMount) onMount($('#modalBox'));
+  // Dialogs attach different input, key and click handlers to their root.
+  // Mount a fresh root so a closed editor cannot handle the next dialog.
+  const previous = $('#modalBox');
+  const box = previous.cloneNode(false);
+  box.innerHTML = html;
+  previous.replaceWith(box);
+  $('#modal').classList.remove('hidden');
+  if (onMount) onMount(box);
 }
-function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; }
+function closeModal() {
+  const box = $('#modalBox');
+  if (box.querySelector('#cssIn')) $('#userCss').textContent = S.set.customCss || '';
+  if (box.querySelector('#eqToggle')) {
+    $('#settingsBody [data-set=eqOn]')?.classList.toggle('on', !!S.set.eqOn);
+  }
+  $('#modal').classList.add('hidden');
+  box.replaceChildren();
+}
 $('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal') closeModal(); });
 function ask(title, value = '', okText = 'Сохранить') {
   return new Promise(res => {
@@ -326,6 +349,7 @@ function applySettings() {
   $('#wave').classList.toggle('hidden', !wave); $('#pbar').classList.toggle('hidden', wave);
   if (wave && S.cur && !S.wave.length) fetchWave(S.cur, loadSeq);
   applyCustom();
+  if (S.cur || $('#npTitle').style.fontSize) sizeTrackTitle();
   applyEQ(); renderChips();
 }
 
@@ -343,6 +367,7 @@ async function renderSettings(keepScroll) {
   } catch (e) { toast(e.message,true); return; }
   if (revision !== settingsRevision) return;
   const sc = $('#main').scrollTop;
+  if (ddSel && $('#settingsBody').contains(ddSel)) closeDd();
   $('#settingsBody').innerHTML = html || empty('Ничего не найдено');
   enhanceSelects($('#settingsBody'));
   if (keepScroll) $('#main').scrollTop = sc;
@@ -368,7 +393,10 @@ async function settingsButton(action) {
     }
   } catch (e) { toast(e.message,true); }
 }
-$('#settingsBody').addEventListener('click', async e => {
+$('#settingsBody').addEventListener('click', e => {
+  settingsClick(e).catch(err => toast(err.message, true));
+});
+async function settingsClick(e) {
   const el = e.target.closest('[data-set],[data-btn],[data-folder],[data-about],[data-bg],[data-reset],[data-gradop],[data-theme-op],[data-tcard],[data-tdel],[data-texp],[data-vk]'); if (!el) return;
   if (el.dataset.type === 'kpicker') return;
   if (el.dataset.reset) { setSetting(el.dataset.reset, ''); return; }
@@ -385,8 +413,16 @@ $('#settingsBody').addEventListener('click', async e => {
   if (el.dataset.bg === 'clearvideo') { S.set = await api('clearBackgroundVideo'); applySettings(); renderSettings(true); return; }
   if (el.dataset.bg === 'pick') { try { const r = await api('pickBackground'); if (r) { S.set = r; applySettings(); renderSettings(true); toast('Фон установлен'); } } catch (err) { toast(err.message, true); } return; }
   if (el.dataset.bg === 'clear') { S.set = await api('clearBackground'); applySettings(); renderSettings(true); return; }
-    const v = +el.value, scale = ['zoom','titleScale'].includes(k);
-    el.style.setProperty('--v',(v - el.min) / (el.max - el.min) * 100 + '%'); el.nextElementSibling.textContent = (scale ? Math.round(v*100) : v) + el.dataset.unit;
+  if (el.dataset.btn) return settingsButton(el.dataset.btn);
+  if (el.dataset.folder === 'pick') {
+    const folder = await api('pickFolder');
+    if (folder) {
+      S.set = await api('getSettings');
+      await renderSettings(true);
+      toast('Папка изменена');
+    }
+    return;
+  }
   if (el.dataset.folder === 'open') return api('openFolder');
   if (el.dataset.about === 'data') return api('openDataFolder');
   if (el.dataset.about === 'dev') return window.sd.win('devtools');
@@ -408,7 +444,7 @@ $('#settingsBody').addEventListener('click', async e => {
     setSetting(k, val);
     if (k === 'quality' && S.cur) toast('Формат применится со следующего трека');
   } else if (type === 'color') setSetting('accent', el.dataset.val);
-});
+}
 $('#settingsBody').addEventListener('input', e => {
   const el = e.target; const k = el.dataset.set; if (!k) return;
   if (el.dataset.type === 'range') {
@@ -429,7 +465,7 @@ $('#settingsBody').addEventListener('change', e => {
   const type = el.dataset.type;
   if (type === 'range') setSetting(k, +el.value, true);
   else if (type === 'picker') setSetting('accent', el.value);
-  else if (type === 'kpicker') setSetting(k, el.value, true);
+  else if (type === 'kpicker') setSetting(k, el.value, k !== 'solidColor');
   else if (type === 'select') { if (k === 'theme' && el.value === 'custom') seedCustom(); setSetting(k, el.value, !['theme', 'font'].includes(k)); }
   else if (type === 'text') { setSetting(k, el.value.trim(), true); toast('Сохранено'); }
 });
@@ -1002,12 +1038,16 @@ cv.onclick = e => { if (audio.duration) seekTo(e.offsetX / cv.clientWidth * audi
 addEventListener('resize', () => requestAnimationFrame(drawWave));
 
 /* ---------- экран «Сейчас играет» ---------- */
+function sizeTrackTitle() {
+  const npt = $('#npTitle');
+  const len = npt.textContent.length;
+  npt.style.fontSize = Math.round((len <= 18 ? 54 : len <= 30 ? 48 : len <= 45 ? 42 : len <= 70 ? 34 : 28) * (+S.set.titleScale || 1)) + 'px';
+}
 function renderNow() {
   const t = S.cur;
   const title = t ? t.title : 'Ничего не играет';
-  const len = title.length;
-  const npt = $('#npTitle'); npt.textContent = title;
-  npt.style.fontSize = Math.round((len <= 18 ? 54 : len <= 30 ? 48 : len <= 45 ? 42 : len <= 70 ? 34 : 28) * (+S.set.titleScale || 1)) + 'px';
+  $('#npTitle').textContent = title;
+  sizeTrackTitle();
   const a = $('#npArtist');
   if (t) { a.textContent = (t.source ? '' : '@') + t.artist; t.artistUrl ? a.setAttribute('href', t.artistUrl) : a.removeAttribute('href'); }
   else { a.textContent = 'Найди трек во вкладке «Поиск»'; a.removeAttribute('href'); }
@@ -1149,7 +1189,8 @@ addEventListener('beforeunload', () => {
 /* ---------- клавиатура ---------- */
 addEventListener('keydown', e => {
   if (e.key === 'Escape') { hidePop(); if (!$('#modal').classList.contains('hidden')) closeModal(); return; }
-  if (e.target.matches('input:not([type=range]),textarea,select')) return;
+  if (e.target.matches('input:not([type=range]),textarea,select,#settingsBody input') || !$('#modal').classList.contains('hidden')) return;
+  if (e.code==='Space' && e.target.closest('#settingsBody button')) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   const views = ['now', 'search', 'import', 'files', 'library', 'downloads', 'settings'];
   if (ctrl && (k === 'o' || k === 'щ')) { e.preventDefault(); addFiles('files'); return; }
@@ -1329,7 +1370,7 @@ function openCss() {
     ta.oninput = () => { $('#userCss').textContent = ta.value; };
     ta.onkeydown = e => { if (e.key === 'Tab') { e.preventDefault(); const p = ta.selectionStart; ta.setRangeText('  ', p, ta.selectionEnd, 'end'); ta.oninput(); } };
     box.querySelector('#cssClear').onclick = () => { ta.value = ''; ta.oninput(); };
-    box.querySelector('#cssNo').onclick = () => { $('#userCss').textContent = before; closeModal(); };
+    box.querySelector('#cssNo').onclick = closeModal;
     box.querySelector('#cssOk').onclick = () => { closeModal(); setSetting('customCss', ta.value, true); toast('CSS сохранён'); };
   });
 }
