@@ -17,6 +17,7 @@ mod providers;
 mod queue;
 mod server;
 mod settings;
+mod social;
 mod sync;
 mod tags;
 mod views;
@@ -92,6 +93,7 @@ fn main() -> Result<()> {
         return Err("unknown mode".into());
     }
     let discord = discord::Discord::start();
+    let mut social = None;
     let providers = providers::Pool::default();
     let folder = dir.clone();
     let scan = worker(move |paths| Ok(desktop::add_paths(&folder, paths)));
@@ -129,6 +131,15 @@ fn main() -> Result<()> {
             }
         }
         let op = s(&req["op"]);
+        if op.starts_with("acc") || op == "net" {
+            if social.is_none() {
+                social = Some(social::Controller::open(&dir)?);
+            }
+            if let Some(api) = &social {
+                api.dispatch(id, op, data);
+            }
+            continue;
+        }
         let result = if op.starts_with("discord") {
             discord.handle(op, data)
         } else {

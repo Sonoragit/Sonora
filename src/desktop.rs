@@ -242,12 +242,8 @@ pub fn handle(dir: &Path, op: &str, data: V) -> Result<V> {
         "settingsHtml" => Ok(controls::page(&data)),
         "init" => settings::init(dir, Path::new(s(&data))),
         "resetSettings" => settings::reset(data),
-        "saveSettings" | "saveAccount" => {
-            let file = if op == "saveSettings" {
-                "settings.json"
-            } else {
-                "account.json"
-            };
+        "saveSettings" => {
+            let file = "settings.json";
             if !data.is_object() {
                 return Err("Неверный формат данных".into());
             }

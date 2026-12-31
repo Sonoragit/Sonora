@@ -23,7 +23,7 @@ let core;
 const API = 'https://api-v2.soundcloud.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 
-let settings, account, saveT;
+let settings, saveT;
 function saveSettings() {
   clearTimeout(saveT);
   saveT = setTimeout(() => core.call('saveSettings', settings).catch(console.error), 250);
@@ -246,17 +246,12 @@ function applyDiscord() {
 }
 function nativeEvent(name,data) {
   if (name === 'discord') { discordState = data; send('discord',data); }
+  if (name === 'social') send('social',data);
 }
 const iconFile = () => path.join(ASSETS, settings.appIcon === 'clear' ? 'icons/clear.png' : 'icon.png');
 
 /* ---------- аккаунты, друзья и комнаты (сервер Sonora) ---------- */
 const os = require('os');
-const nodeHttp = require('http');
-const nodeHttps = require('https');
-const saveAccount = () => core.call('saveAccount',account).catch(console.error);
-const normServer = u => { u = String(u || '').trim().replace(/\/+$/, ''); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'http://' + u; if (!/:\d+$/.test(u.replace(/^https?:\/\//, '')) && /^http:/i.test(u)) u += ':8787'; return u; };
-const serverUrl = () => normServer(settings.accServer) || 'http://127.0.0.1:8787';
-
 // встроенный сервер — чтобы аккаунты работали «из коробки», а друзья могли подключиться к этому ПК
 let hosted = null, hostErr = '', hostReady = Promise.resolve();
 function lanAddrs(port) {
@@ -277,127 +272,38 @@ async function restartHost() {
   }
 }
 
-function accRequest(method, p, body, token = account.token, base = serverUrl()) {
-  return new Promise((resolve, reject) => {
-    let u; try { u = new URL(base + p); } catch (e) { return reject(new SCError('Неверный адрес сервера')); }
-    const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
-    const req = (u.protocol === 'https:' ? nodeHttps : nodeHttp).request(u, {method, timeout: 12000, headers: Object.assign({Accept: 'application/json'},
-      data ? {'Content-Type': 'application/json', 'Content-Length': data.length} : {}, token ? {Authorization: 'Bearer ' + token} : {})}, res => {
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => {
-        let j; try { j = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (e) { return reject(new SCError('Сервер ответил непонятно — это точно сервер Sonora?')); }
-        if (res.statusCode === 401 && token && token === account.token && p !== '/auth/login') { accDropSession(); }
-        if (!j.ok) return reject(new SCError(j.error || 'Ошибка сервера'));
-        resolve(j.data);
-      });
-    });
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', e => reject(new SCError(e.message === 'timeout' ? 'Сервер не отвечает' : /ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH/.test(e.code || e.message) ? 'Нет связи с сервером ' + base.replace(/^https?:\/\//, '') : 'Сеть: ' + e.message)));
-    if (data) req.write(data);
-    req.end();
-  });
+async function social(op,arg) {
+  try {return await core.call(op,arg);}
+  catch(e) {throw new SCError(e.message);}
 }
-
-// поток событий (Server-Sent Events) — друзья, приглашения, комнаты
-let sse = null, sseT = null, sseDelay = 1500, sseState = 'off';
-function sseStatus(s) { if (sseState !== s) { sseState = s; send('social', {ev: '_conn', data: {state: s}}); } }
-function sseStop() { clearTimeout(sseT); if (sse) { try { sse.destroy(); } catch (e) { /* ок */ } sse = null; } sseStatus('off'); }
-function sseStart() {
-  sseStop();
-  if (!account.token) return;
-  let u; try { u = new URL(serverUrl() + '/events'); } catch (e) { return; }
-  sseStatus('connecting');
-  const req = (u.protocol === 'https:' ? nodeHttps : nodeHttp).get(u, {headers: {Authorization: 'Bearer ' + account.token, Accept: 'text/event-stream'}}, res => {
-    if (res.statusCode === 401) { res.resume(); accDropSession(); return; }
-    if (res.statusCode !== 200) { res.resume(); return retry(); }
-    if (res.socket) res.socket.setKeepAlive(true, 15000);
-    sseDelay = 1500; sseStatus('on');
-    let buf = '';
-    // ИСПРАВЛЕНО: сторожевой таймер. Сервер шлёт ping каждые 20 с; если 50 с тишина — соединение «зависло»
-    // (сон ПК, смена Wi-Fi, VPN) и раньше так и оставалось «Подключено», а события комнаты не приходили.
-    let dogT = null;
-    const feed = () => { clearTimeout(dogT); dogT = setTimeout(() => { try { req.destroy(new Error('sse timeout')); } catch (e) { /* ок */ } retry(); }, 50000); };
-    feed();
-    res.on('close', () => clearTimeout(dogT));
-    res.setEncoding('utf8');
-    res.on('data', chunk => {
-      feed();
-      buf += chunk;
-      let i;
-      while ((i = buf.indexOf('\n\n')) >= 0) {
-        const block = buf.slice(0, i); buf = buf.slice(i + 2);
-        let ev = 'message', data = '';
-        for (const line of block.split('\n')) {
-          if (line.startsWith('event:')) ev = line.slice(6).trim();
-          else if (line.startsWith('data:')) data += line.slice(5).trim();
-        }
-        if (!data) continue;
-        try { const d = JSON.parse(data); if (ev === 'hello' && d.me) { account.user = d.me; saveAccount(); } send('social', {ev, data: d}); } catch (e) { /* битое событие */ }
-      }
-    });
-    res.on('end', retry); res.on('error', retry);
-  });
-  req.on('error', retry);
-  sse = req;
-  function retry() {
-    if (sse !== req) return;
-    sse = null; sseStatus(account.token ? 'connecting' : 'off');
-    clearTimeout(sseT);
-    if (account.token) sseT = setTimeout(sseStart, sseDelay);
-    sseDelay = Math.min(15000, sseDelay * 1.6);
-  }
-}
-function accDropSession() {
-  if (!account.token) return;
-  account.token = ''; saveAccount(); sseStop();
-  send('social', {ev: 'logout', data: {reason: 'Сессия истекла — войди снова'}});
-}
-
 H.accInfo = async () => {
-  // ИСПРАВЛЕНО: не ждём встроенный сервер бесконечно — иначе кнопка аккаунта «висит» при запуске
-  await Promise.race([hostReady.catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
-  return {server: serverUrl(), user: account.token ? account.user : null, loggedIn: !!account.token, conn: sseState,
-    host: {on: !!hosted, enabled: !!settings.accHost, share: !!settings.accShare, port: +settings.accPort || 8787, error: hostErr,
-      addrs: hosted && settings.accShare ? lanAddrs(hosted.port) : []}};
+  await Promise.race([hostReady.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,3000))]);
+  return {...await social('accInfo'),
+    host:{on:!!hosted,enabled:!!settings.accHost,share:!!settings.accShare,port:+settings.accPort || 8787,
+      error:hostErr,addrs:hosted && settings.accShare ? lanAddrs(hosted.port) : []}};
 };
-H.accPing = async (url) => {
-  const base = normServer(url) || serverUrl();
-  const d = await accRequest('GET', '/ping', undefined, '', base);
-  if (!d || d.name !== 'sonora-server') throw new SCError('По этому адресу не сервер Sonora');
-  return Object.assign({url: base}, d);
-};
-H.accSetServer = async (url) => {
-  const base = normServer(url); if (!base) throw new SCError('Укажи адрес сервера');
-  if (base !== serverUrl() && account.token) { account.token = ''; account.user = null; saveAccount(); sseStop(); }
-  settings.accServer = base; saveSettings();
+for (const name of ['accPing','accLogout','net']) H[name]=arg=>social(name,arg);
+H.accSetServer = async url => {
+  const info=await social('accSetServer',url);
+  settings.accServer=info.server;
+  await core.call('saveSettings',settings);
   return H.accInfo();
 };
-H.accAuth = async ({mode, login, password, name}) => {
-  const d = await accRequest('POST', mode === 'register' ? '/auth/register' : '/auth/login', {login, password, name}, '');
-  account = {token: d.token, user: d.user}; saveAccount();
-  settings.accSkip = false; saveSettings();
-  sseStart();
-  return d.user;
-};
-H.accLogout = async () => {
-  if (account.token) { try { await accRequest('POST', '/auth/logout', {}); } catch (e) { /* сервер недоступен — всё равно выходим */ } }
-  account = {token: '', user: null}; saveAccount(); sseStop();
-  return true;
-};
-H.accHostApply = async (patch) => {
-  for (const k of ['accHost', 'accShare', 'accPort']) if (patch && k in patch) settings[k] = k === 'accPort' ? Math.min(65535, Math.max(1024, +patch[k] || 8787)) : !!patch[k];
+H.accAuth = async data => {
+  const user=await social('accAuth',data);
+  settings.accSkip=false;
   saveSettings();
-  hostReady = restartHost(); await hostReady;
-  if (account.token) sseStart();
-  return H.accInfo();
+  return user;
 };
-H.net = async ({m = 'GET', p = '/', b} = {}) => {
-  if (!account.token) throw new SCError('Сначала войди в аккаунт');
-  if (!/^\/[\w\-/.?=&%@]*$/.test(p)) throw new SCError('Неверный запрос');
-  const d = await accRequest(String(m).toUpperCase(), p, b);
-  if (p === '/me' && d && d.id) { account.user = d; saveAccount(); }
-  return d;
+H.accHostApply = async patch => {
+  for (const k of ['accHost','accShare','accPort']) {
+    if(patch && k in patch) settings[k]=k==='accPort' ? Math.min(65535,Math.max(1024,+patch[k] || 8787)) : !!patch[k];
+  }
+  saveSettings();
+  await social('accStop');
+  hostReady=restartHost().then(()=>social('accStart'));
+  await hostReady;
+  return H.accInfo();
 };
 
 ipcMain.handle('sd', async (_e, ch, arg) => {
@@ -702,7 +608,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', (_e, argv) => { showWindow(); const f = argFiles(argv); if (f.length) send('open-files', f); });
   core = require('./native')('desktop', DATA, nativeEvent, transport);
   Promise.all([app.whenReady(),core.call('init',path.join(app.getPath('appData'),'SoundDeck'))]).then(([,init]) => {
-    ({settings,account} = init);
+    settings=init.settings;
     // разрешаем интерфейсу читать звук/обложки с CDN SoundCloud (нужно для эквалайзера и цвета обложки)
     protocol.handle('sonora', handleMedia);
     session.defaultSession.webRequest.onHeadersReceived({urls: ['https://*.sndcdn.com/*', 'https://*.soundcloud.com/*', 'https://*.soundcloud.cloud/*',
@@ -713,7 +619,7 @@ if (!app.requestSingleInstanceLock()) {
       h['Access-Control-Allow-Headers'] = ['*'];
       cb({responseHeaders: h});
     });
-    hostReady = restartHost().then(() => { if (account.token) sseStart(); });
+    hostReady = restartHost().then(()=>social('accStart')).catch(console.error);
     createWindow();
     createTray();
     registerHotkeys();
@@ -724,8 +630,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', e => {
     if (flushed || !settings) return;
     e.preventDefault();
-    flushed = true; sseStop(); clearTimeout(saveT);
-    Promise.allSettled([core.call('saveSettings',settings),core.call('discordStop'),hosted?.close()])
+    flushed = true; clearTimeout(saveT);
+    Promise.allSettled([core.call('saveSettings',settings),core.call('discordStop'),core.call('accStop'),hosted?.close()])
       .then(() => core.close()).finally(() => app.quit());
   });
   app.on('will-quit', () => globalShortcut.unregisterAll());

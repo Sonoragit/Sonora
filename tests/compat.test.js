@@ -435,3 +435,55 @@ test('standalone binary serves HTTP without a parent pipe and limits request bod
     assert.equal((await fetch(base+'/ping')).status,200);
   } finally {srv.kill();await closed;}
 });
+
+test('two desktop cores follow room events, restore the session and isolate server changes',{timeout:30000},async t=>{
+  const server=await start({dataDir:temp(t),port:0});
+  const base='http://127.0.0.1:'+server.port, dir=temp(t), other=temp(t);
+  const events=[];
+  const open=()=>native('desktop',dir,(name,data)=>{if(name==='social')events.push(data);});
+  let a=open();
+  const b=native('desktop',other);
+  const waitFor=async check=>{
+    for(let i=0;i<200;i++){
+      const found=events.find(check);
+      if(found)return found.data;
+      await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    assert.fail('Missing event. Received '+events.map(e=>e.ev).join(', '));
+  };
+  const connect=async (core,login)=>{
+    assert.equal((await core.call('accPing',base)).name,'sonora-server');
+    assert.equal((await core.call('accSetServer',base)).loggedIn,false);
+    await core.call('saveSettings',{accServer:base});
+    return core.call('accAuth',{mode:'register',login,password:'test-123'});
+  };
+  const api=(core,m,p,b)=>core.call('net',{m,p,b});
+  try {
+    const [alice,bob]=await Promise.all([connect(a,'alice'),connect(b,'bob')]);
+    assert.equal((await waitFor(e=>e.ev==='hello')).me.id,alice.id);
+    assert.equal((await a.call('accInfo')).conn,'on');
+    await api(b,'POST','/friends/request',{id:alice.id});
+    assert.equal((await waitFor(e=>e.ev==='friends')).from.id,bob.id);
+    await api(a,'POST','/friends/accept',{id:bob.id});
+    const room=await api(a,'POST','/rooms',{name:'Комната',open:true});
+    await api(b,'POST','/rooms/join',{code:room.code});
+    await api(b,'POST','/rooms/'+room.id+'/state',{track:{title:'Тест',id:10},playing:true,pos:311});
+    const event=await waitFor(e=>e.ev==='roomState');
+    assert.equal(event.state.track.title,'Тест');
+    assert.equal(event.roomId,room.id);
+    await a.close();
+    a=open();
+    events.length=0;
+    const init=await a.call('init',join(dir,'no-migration'));
+    assert.equal(init.account,undefined);
+    assert.equal((await a.call('accStart')).loggedIn,true);
+    assert.equal((await waitFor(e=>e.ev==='hello')).me.id,alice.id);
+    assert.equal((await api(a,'GET','/me')).id,alice.id);
+    await assert.rejects(api(a,'GET','//example.invalid/'),/Неверный запрос/);
+    await a.call('accSetServer','localhost:8788');
+    assert.equal((await a.call('accInfo')).loggedIn,false);
+    assert.equal(JSON.parse(fs.readFileSync(join(dir,'account.json'))).token,'');
+    await b.call('accLogout');
+    assert.equal((await b.call('accInfo')).conn,'off');
+  } finally {await Promise.all([a.close(),b.close()]);await server.close();}
+});

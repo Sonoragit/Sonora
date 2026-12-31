@@ -61,11 +61,7 @@ pub fn init(dir: &Path, old: &Path) -> Result<V> {
         }
     }
     let settings = normalize(read(&dir.join("settings.json")).unwrap_or_default(), false)?;
-    let account = read(&dir.join("account.json"))
-        .ok()
-        .filter(V::is_object)
-        .unwrap_or_else(|| json!({"token":"","user":null}));
-    Ok(json!({"settings":settings,"account":account}))
+    Ok(json!({"settings":settings}))
 }
 pub fn reset(input: V) -> Result<V> {
     normalize(input, true)
