@@ -5,6 +5,7 @@ cd /d "%~dp0"
 echo.
 echo   === Сборка установщика Sonora ===
 echo.
+where cargo >nul 2>nul || (echo Установи Rust с https://rustup.rs/ & pause & exit /b 1)
 where node >nul 2>nul
 if errorlevel 1 (
   echo [!] Не найден Node.js. Сейчас откроется сайт — скачай версию LTS, установи и запусти этот файл снова.
@@ -23,6 +24,6 @@ echo.
 call npm run dist
 if errorlevel 1 ( echo [!] Сборка не удалась — пришли скриншот ошибки выше. & pause & exit /b 1 )
 echo.
-echo   Готово! Установщик: dist\Sonora-Setup-2.4.0.exe
+echo   Готово! Установщик: dist\Sonora-Setup-1.0.0.exe
 start "" "%~dp0dist"
 pause

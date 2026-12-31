@@ -25,7 +25,7 @@ node -v
 echo "==> Файлы сервера"
 id sonora >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin sonora
 mkdir -p "$APP/server" "$DATA"
-cp "$SRC/server/sonora-server.js" "$APP/server/"
+bash "$SRC/server-kit/install-core.sh"
 chown -R sonora:sonora "$DATA"
 
 HOSTBIND=0.0.0.0; TRUST=0

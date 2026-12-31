@@ -7,11 +7,12 @@
   "main": "main.js",
   "private": true,
   "scripts": {
-    "start": "electron .",
-    "server": "node server/sonora-server.js",
-    "dist": "electron-builder --win nsis --x64",
-    "dist:portable": "electron-builder --win portable --x64",
-    "dist:linux": "electron-builder --linux AppImage tar.gz --x64 --publish never"
+    "start": "cargo build --locked --release && electron .",
+    "server": "cargo build --locked --release && node server/sonora-server.js",
+    "dist": "cargo build --locked --release && electron-builder --win nsis --x64",
+    "dist:portable": "cargo build --locked --release && electron-builder --win portable --x64",
+    "dist:linux": "cargo build --locked --release && electron-builder --linux AppImage tar.gz --x64 --publish never",
+    "test": "cargo test --locked && cargo build --locked --release && node --test"
   },
   "dependencies": {
     "hls.js": "^1.5.13"
@@ -30,10 +31,10 @@
     },
     "files": [
       "main.js",
-      "discord.js",
+      "native.js",
       "extras.js",
       "preload.js",
-      "server/**",
+      "server/sonora-server.js",
       "renderer/**",
       "assets/**",
       "package.json"
@@ -107,6 +108,16 @@
     "electronLanguages": [
       "ru",
       "en-US"
+    ],
+    "extraResources": [
+      {
+        "from": "target/release",
+        "to": ".",
+        "filter": [
+          "sonora-core",
+          "sonora-core.exe"
+        ]
+      }
     ]
   }
 }

@@ -299,80 +299,17 @@ module.exports = function install(ctx) {
   /* ---------- тексты песен ---------- */
   const LYR = path.join(DATA, 'lyrics');
   const LRC_UA = {'User-Agent': 'Sonora/1.0 (desktop music player)'};
-  // Пометки, которые не меняют слова песни. Всё остальное в скобках (Remix, Part 2…) — это уже другая песня.
-  const NOISE = /prod|official|video|audio|lyric|visuali[sz]er|remaster|\bmv\b|\bclip\b|клип|премьера|\bhd\b|\bhq\b|explicit|free\s*d(?:own)?l|out now|\blive\b|acoustic|акустик|slowed|sped\s*up|speed\s*up|reverb|nightcore|original mix|radio edit|(?:album|single) version|текст|альбом/i;
-  const VERSION = /remix|\bmix\b|\bedit\b|flip|bootleg|mash\s*-?up|cover|instrumental|karaoke|\bpart\b|\bpt\b|ремикс|кавер|минус|караоке|инструментал|часть/i;
-  function cleanTitle(s) {
-    return String(s || '')
-      .replace(/\[([^\]]*)\]/g, (m, x) => VERSION.test(x) && !/original mix|radio edit/i.test(x) ? ` ${x} ` : ' ')
-      .replace(/\(([^)]*)\)/g, (m, x) => NOISE.test(x) && !(VERSION.test(x) && !/original mix|radio edit/i.test(x)) ? ' ' : m)
-      .replace(/\s+[|│].*$/, '')
-      .replace(/\s+(?:prod\.?|produced by)\s.*$/i, '')
-      .replace(/\s+[-–—]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|radio edit|single version|album version)\b.*$/i, '')
-      .replace(/\s+[-–—+]?\s*(?:slowed|sped\s*up|speed\s*up|nightcore)(?:\s*(?:\+|&|and|n)?\s*reverb)?\s*$/i, '')
-      .replace(/\s+/g, ' ').trim();
-  }
-  const queryArtist = s => noFeat(s).replace(/[\s_-]+(?:official|topic|vevo)\s*$/i, '');
-  const noFeat = s => String(s || '')
-    .replace(/\s*[([]\s*(?:feat\.?|ft\.?|featuring|при уч\.?)\s[^)\]]*[)\]]/gi, '')
-    .replace(/\s+(?:feat\.?|ft\.?|featuring|при уч\.?)\s.*$/gi, '').replace(/\s+/g, ' ').trim();
-  const TR = {а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya'};
-  const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[а-я]/g, c => TR[c]).normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
-  function titleKeys(s) {
-    const c = noFeat(cleanTitle(s)), out = [norm(c)];
-    // «Группа крови (Blood Type)» — перевод названия в скобках не считается отличием
-    if (/[а-яё]/i.test(c)) out.push(norm(c.replace(/\(([^)]*)\)/g, (m, x) => /[а-яё\d]/i.test(x) || VERSION.test(x) ? m : ' ')));
-    return out.filter(Boolean);
-  }
-  function artistKeys(s) {
-    const out = new Set(), raw = String(s || '');
-    const add = x => {
-      x = x.trim().replace(/^the\s+/i, '');
-      out.add(norm(x)); out.add(norm(x.replace(/[\s_-]+(?:official|music|topic|vevo)\s*$/i, '').replace(/vevo$/i, '')));
-    };
-    const base = raw.replace(/\([^)]*\)/g, ' ');
-    for (const v of [raw, base, ...[...raw.matchAll(/\(([^)]*)\)/g)].map(m => m[1])]) {
-      add(v); v.split(/\s*[,;&/+]\s*|\s+(?:x|х|и|and|feat\.?|ft\.?|featuring)\s+/i).forEach(add);
-    }
-    out.delete('');
-    return out;
-  }
-  // точное совпадение: и название, и хотя бы один исполнитель
-  function exact(c, title, artist) {
-    const a = titleKeys(c.t), b = titleKeys(title);
-    if (!a.some(x => b.includes(x))) return false;
-    const mine = artistKeys(c.a);
-    return [...artistKeys(artist)].some(x => mine.has(x));
-  }
-  function candidates(t) {
-    const out = [], add = (a, ti) => { a = cleanTitle(a); ti = noFeat(cleanTitle(ti)); if (a && ti && !out.some(c => c.a === a && c.t === ti)) out.push({a, t: ti}); };
-    const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(cleanTitle(t.title));
-    if (m) add(m[1], m[2]);
-    add(t.artist, t.title);
-    if (m) add(m[2], m[1]);
-    return out;
-  }
-  function parseLrc(s) {
-    const out = [];
-    for (const line of String(s || '').split(/\r?\n/)) {
-      const tags = [...line.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
-      if (!tags.length) continue;
-      const text = line.replace(/\[[^\]]*\]/g, '').trim();
-      for (const g of tags) out.push({t: Math.round((+g[1] * 60 + parseFloat(g[2].replace(':', '.'))) * 1000), l: text});
-    }
-    return out.sort((a, b) => a.t - b.t);
-  }
-  const unLrc = s => parseLrc(s).map(x => x.l).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  function fromLrc(r, dur) {
-    if (!r) return null;
-    // подсветка строк верна, только если длительность записи совпадает с треком
-    const timed = r.syncedLyrics && (!dur || Math.abs((r.duration || 0) - dur) <= 3);
-    return {source: 'LRCLIB', synced: timed ? parseLrc(r.syncedLyrics) : [], plain: r.plainLyrics || unLrc(r.syncedLyrics), title: r.trackName, artist: r.artistName, url: ''};
-  }
-  function pickLrc(list, dur) {
-    const score = r => { const d = dur ? Math.abs((r.duration || 0) - dur) : 0; return (r.syncedLyrics && d <= 3 ? 1000 : 0) - d; };
-    return (list || []).filter(r => r && (r.plainLyrics || r.syncedLyrics)).sort((a, b) => score(b) - score(a))[0] || null;
-  }
+  const fold = value => String(value || '').replace(/[^\u0400-\u04ff]+/gu, part => part.normalize('NFKD').replace(/\p{M}/gu,''));
+  const candidates = track => ctx.native('lyricsCandidates',track);
+  const pick = (items, choices, duration, indexOnly = false) => ctx.native('pickLyrics',{
+    items:(items || []).map(r => ({
+      ...r,
+      matchTitle:fold(indexOnly ? r.title : r.trackName),
+      matchArtist:fold(indexOnly ? r.artist_names || r.primary_artist?.name : r.artistName)
+    })),
+    candidates:choices.map(c => ({a:fold(c.a),t:fold(c.t)})),
+    duration,indexOnly
+  });
 
   // Учёт ошибок: «нет интернета» говорим, только если НИ ОДИН сервис не ответил вообще.
   // Ответ с кодом ошибки (403, 404, 500…) — это не проблема интернета, а «не нашлось / сервис закрыт».
@@ -391,14 +328,14 @@ module.exports = function install(ctx) {
   async function lrclib(t, q, pr) {
     const dur = Math.round((t.duration || 0) / 1000), base = 'https://lrclib.net/api/';
     const json = u => safeGet(pr, base + u, {as: 'json', headers: LRC_UA, timeout: 20000});
-    if (q) return fromLrc(pickLrc(await json('search?q=' + encodeURIComponent(q)), dur), dur);
+    if (q) return pick(await json('search?q=' + encodeURIComponent(q)), [], dur);
     let plain = null;
-    for (const c of candidates(t)) {
+    for (const c of await candidates(t)) {
       const lists = await Promise.all([
-        json(`search?track_name=${encodeURIComponent(c.t)}&artist_name=${encodeURIComponent(queryArtist(c.a))}`),
-        json('search?q=' + encodeURIComponent(queryArtist(c.a) + ' ' + c.t)),
+        json(`search?track_name=${encodeURIComponent(c.t)}&artist_name=${encodeURIComponent(c.query)}`),
+        json('search?q=' + encodeURIComponent(c.query + ' ' + c.t)),
       ]);
-      const r = fromLrc(pickLrc(lists.flatMap(x => x || []).filter(x => exact(c, x.trackName, x.artistName)), dur), dur);
+      const r = await pick(lists.flatMap(x => x || []),[c],dur);
       if (r && r.synced.length) return r;
       if (r && !plain) plain = r;
     }
@@ -426,12 +363,13 @@ module.exports = function install(ctx) {
   }
   const GENIUS_H = {Accept: 'application/json, text/plain, */*', Referer: 'https://genius.com/', 'Accept-Language': 'en-US,en;q=0.9,ru;q=0.8'};
   async function genius(t, q, pr) {
-    const cands = candidates(t), c = cands[0];
+    const cands = await candidates(t), c = cands[0];
     if (!q && !c) return null;
-    const r = await safeGet(pr, 'https://genius.com/api/search/multi?per_page=5&q=' + encodeURIComponent(q || `${queryArtist(c.a)} ${c.t}`), {as: 'json', headers: GENIUS_H, timeout: 15000}, 1);
+    const r = await safeGet(pr, 'https://genius.com/api/search/multi?per_page=5&q=' + encodeURIComponent(q || `${c.query} ${c.t}`), {as: 'json', headers: GENIUS_H, timeout: 15000}, 1);
     if (!r) return null;
     const hits = ((((r.response || {}).sections || []).find(s => s.type === 'song') || {}).hits || []).map(h => h.result).filter(Boolean);
-    const song = q ? hits[0] : hits.find(h => cands.some(k => exact(k, h.title, h.artist_names || (h.primary_artist || {}).name)));
+    const index = q ? 0 : await pick(hits,cands,0,true);
+    const song = index === null ? null : hits[index];
     if (!song || !song.url) return null;
     const html = await safeGet(pr, song.url, {as: 'text', headers: {Referer: 'https://genius.com/'}, timeout: 20000}, 1);
     const text = html ? geniusText(html) : '';

@@ -148,7 +148,7 @@ document.addEventListener('click', e => {
   else if (act === 'reveal') api('showFile', t.path);
   else if (act === 'menu') { const b = e.target.closest('button').getBoundingClientRect(); trackMenu(t, key, i, b.right, b.bottom + 4); }
   else if (act === 'rmq') removeFromQueue(i);
-  else if (key === 'queue') { if (i === S.idx) togglePlay(); else { S.idx = i; load(); } }
+  else if (key === 'queue') { if (i === S.idx) togglePlay(); else { queueAction('select',{pos:i}); } }
   else playList(tracks, i, S.meta[key]);
 });
 document.addEventListener('contextmenu', e => {
@@ -241,7 +241,7 @@ function confirmBox(title, text, okText = 'Удалить') {
 function trackMenu(t, key, i, x, y) {
   const local = S.meta[key]?.kind === 'local';
   popMenu([
-    {label: 'Играть', icon: ICON.play, fn: () => key === 'queue' ? (S.idx = i, load()) : playList(S.lists[key], i, S.meta[key])},
+    {label: 'Играть', icon: ICON.play, fn: () => key === 'queue' ? queueAction('select',{pos:i}) : playList(S.lists[key], i, S.meta[key])},
     {label: 'Играть следующим', icon: ICON.next, fn: () => playNext(t)},
     {label: 'Добавить в очередь', icon: ICON.queue, fn: () => addToQueue([t])},
     {label: 'Добавить в плейлист…', icon: ICON.list, fn: () => addToPlaylistMenu([t], x, y)},
@@ -280,119 +280,6 @@ const EQ_PRESETS = {
   jazz: ['Джаз', [3, 2, 1, 2, -1, -1, 0, 1, 2, 3]], classical: ['Классика', [4, 3, 2, 1, -1, -1, 0, 2, 3, 4]],
   treble: ['Высокие', [0, 0, 0, 0, 0, 1, 3, 5, 6, 7]], night: ['Тихо ночью', [4, 3, 1, 0, -1, 0, 1, 2, 3, 3]],
 };
-const ACCENTS = ['#d9694f', '#ff4e80', '#e5484d', '#ff5c8a', '#f76b15', '#f5a524', '#30a46c', '#12a594', '#3e9bff', '#6e56cf', '#d6409f', '#ededed'];
-const SCHEMA = [
-  ['Внешний вид', 'palette', [
-    {k: 'theme', t: 'select', l: 'Тема', o: [['warm', 'Тёплая'], ['dark', 'Графит'], ['amoled', 'AMOLED (чёрная)'], ['midnight', 'Полночь'], ['forest', 'Лес'], ['mocha', 'Мокко'], ['light', 'Светлая'], ['custom', '✦ Своя — любые цвета']]},
-    {t: 'ccolors', l: 'Цвета своей темы', d: 'Фон, панели, текст и второстепенный текст. Остальные оттенки подбираются сами', vis: s => s.theme === 'custom'},
-    {k: 'accent', t: 'colors', l: 'Акцентный цвет', d: 'Кнопки, активный трек, индикаторы'},
-    {k: 'coverAccent', t: 'toggle', l: 'Цвет из обложки', d: 'Акцент подстраивается под обложку текущего трека'},
-    {k: 'gradAccent', t: 'toggle', l: 'Градиентные кнопки', d: 'Кнопка «Играть» и заполнение полос — переливом из цветов градиента (настраиваются в разделе «Фон»)'},
-    {k: 'font', t: 'select', l: 'Шрифт', o: [['segoe', 'Segoe UI'], ['bahn', 'Bahnschrift'], ['trebuchet', 'Trebuchet'], ['georgia', 'Georgia (с засечками)'], ['mono', 'Моноширинный'], ['custom', 'Свой шрифт…']]},
-    {k: 'fontCustom', t: 'text', l: 'Название шрифта', d: 'Любой установленный в Windows шрифт, например «Montserrat», «Comic Sans MS», «Consolas»', ph: 'Montserrat', vis: s => s.font === 'custom'},
-    {k: 'titleScale', t: 'range', l: 'Размер названия трека', min: .6, max: 1.5, step: .05, f: v => Math.round(v * 100) + '%'},
-    {k: 'coverSize', t: 'range', l: 'Размер обложки', d: 'На экране «Сейчас играет»', min: 240, max: 640, step: 10, f: v => v + ' px'},
-    {k: 'corners', t: 'seg', l: 'Углы', o: [['sharp', 'Острые'], ['normal', 'Обычные'], ['round', 'Круглые']]},
-    {k: 'panelGlass', t: 'toggle', l: 'Стеклянные панели', d: 'Полупрозрачные карточки и меню с размытием — фон просвечивает сквозь интерфейс'},
-    {k: 'panelOpacity', t: 'range', l: 'Плотность панелей', min: 15, max: 100, step: 5, f: v => v + '%', vis: s => s.panelGlass},
-    {k: 'zoom', t: 'range', l: 'Масштаб интерфейса', min: .8, max: 1.3, step: .05, f: v => Math.round(v * 100) + '%'},
-    {k: 'animations', t: 'toggle', l: 'Анимации интерфейса'},
-  ]],
-  ['Интерфейс', 'win', [
-    {k: 'appIcon', t: 'seg', l: 'Иконка окна', d: 'На панели задач и в заголовке. Значок установщика — чёрный', o: [['black', 'Чёрная'], ['clear', 'Без фона']]},
-    {k: 'ui', t: 'uicards', l: 'Вид интерфейса', d: 'Раскладка и подача всего окна. Тема, акцент и фон настраиваются отдельно'},
-    {k: 'density', t: 'seg', l: 'Плотность', d: 'Размер строк, обложек и отступов в списках', o: [['compact', 'Компактно'], ['normal', 'Обычно'], ['comfy', 'Просторно']]},
-    {k: 'npLayout', t: 'seg', l: 'Экран «Сейчас играет»', o: [['split', 'Обложка слева'], ['center', 'По центру'], ['focus', 'Фокус (без очереди)']]},
-    {k: 'coverStyle', t: 'seg', l: 'Форма обложки', o: [['square', 'Квадрат'], ['rounded', 'Скруглённая'], ['circle', 'Круг'], ['vinyl', 'Пластинка']], d: '«Пластинка» вращается, пока играет музыка'},
-    {k: 'glow', t: 'toggle', l: 'Свечение вокруг обложки'},
-    {k: 'progressStyle', t: 'seg', l: 'Полоса прогресса', o: [['line', 'Линия'], ['accent', 'Цветная'], ['wave', 'Волна']]},
-    {k: 'barStyle', t: 'seg', l: 'Нижняя панель', o: [['floating', 'Плавающая'], ['docked', 'Во всю ширину']]},
-    {k: 'sidebarCollapsed', t: 'toggle', l: 'Свёрнутое боковое меню', d: 'Только значки — больше места для списков'},
-    {k: 'showStats', t: 'toggle', l: 'Прослушивания и лайки в списках'},
-    {k: 'startView', t: 'select', l: 'Вкладка при запуске', o: [['now', 'Сейчас играет'], ['search', 'Поиск'], ['files', 'Мои файлы'], ['library', 'Библиотека']]},
-  ]],
-  ['Фон', 'palette', [
-    {k: 'bgMode', t: 'seg', l: 'Фон окна', o: [['cover', 'Обложка'], ['image', 'Картинка'], ['video', 'Видео'], ['gradient', 'Градиент'], ['aurora', 'Переливы'], ['solid', 'Цвет']]},
-    {t: 'bgpick', l: 'Своё изображение', d: 'JPG, PNG, WEBP или GIF (анимированные тоже). Можно просто перетащить картинку в окно', vis: s => s.bgMode === 'image' || s.bgMode === 'cover'},
-    {k: 'bgFit', t: 'seg', l: 'Как разместить картинку', o: [['cover', 'Заполнить'], ['contain', 'Целиком'], ['tile', 'Плиткой']], vis: s => s.bgMode === 'image'},
-    {t: 'videopick', l: 'Видеофон', d: 'MP4 или WEBM, проигрывается без звука по кругу. Можно перетащить видео в окно', vis: s => s.bgMode === 'video'},
-    {t: 'gradpick', l: 'Цвета градиента', d: 'От 2 до 5 цветов. Используются для фона и градиентных кнопок', vis: s => s.bgMode === 'gradient' || s.gradAccent},
-    {k: 'gradAngle', t: 'range', l: 'Угол градиента', min: 0, max: 360, step: 5, f: v => v + '°', vis: s => s.bgMode === 'gradient' || s.gradAccent},
-    {k: 'gradAnim', t: 'toggle', l: 'Живой градиент', d: 'Цвета медленно перетекают', vis: s => s.bgMode === 'gradient'},
-    {k: 'solidColor', t: 'kcolor', l: 'Цвет фона', vis: s => s.bgMode === 'solid'},
-    {k: 'bgBlur', t: 'range', l: 'Размытие фона', min: 0, max: 60, step: 2, f: v => v + ' px', vis: s => ['image', 'video', 'cover'].includes(s.bgMode)},
-    {k: 'bgDim', t: 'range', l: 'Затемнение фона', min: 0, max: 90, step: 5, f: v => v + '%', vis: s => ['image', 'video', 'cover', 'gradient'].includes(s.bgMode)},
-    {k: 'visualizer', t: 'seg', l: 'Визуализатор музыки', d: 'Полосы спектра на фоне, двигаются в такт', o: [['off', 'Выкл'], ['bars', 'Полосы'], ['mirror', 'Зеркало'], ['ring', 'Круг']]},
-    {k: 'visOpacity', t: 'range', l: 'Яркость визуализатора', min: 10, max: 100, step: 5, f: v => v + '%', vis: s => s.visualizer !== 'off'},
-  ]],
-  ['Стили', 'brush', [
-    {t: 'presets', l: 'Готовые стили', d: 'Один клик — и меняются тема, цвета, фон и форма'},
-    {t: 'mythemes', l: 'Мои стили', d: 'Сохрани текущее оформление, чтобы вернуться к нему или поделиться файлом'},
-    {t: 'button', l: 'Свой CSS', d: 'Для тех, кто хочет поменять вообще всё. Применяется сразу', b: 'Редактировать', fn: () => openCss()},
-  ]],
-  ['Discord', 'discord', [
-    {t: 'dstatus', l: 'Статус в Discord', d: 'Друзья видят, что ты слушаешь: трек, артиста, обложку и сколько осталось'},
-    {k: 'discordRpc', t: 'toggle', l: 'Показывать, что я слушаю'},
-    {k: 'discordClientId', t: 'text', l: 'Свой ID приложения Discord (необязательно)', d: 'ID уже встроен в Sonora — статус работает сразу. Поле нужно, только если хочешь своё приложение', ph: '1587912410231214226', dep: 'discordRpc'},
-    {t: 'button', l: 'Портал разработчиков Discord', d: 'Там же в Rich Presence → Art Assets загрузи assets/icon.png под именем logo — это картинка, когда у трека нет обложки', b: 'Открыть', fn: () => window.open('https://discord.com/developers/applications')},
-    {k: 'discordCover', t: 'toggle', l: 'Обложка трека в статусе', dep: 'discordRpc'},
-    {k: 'discordButtons', t: 'toggle', l: 'Кнопка «Слушать на SoundCloud»', d: 'Видна другим в твоём профиле', dep: 'discordRpc'},
-    {k: 'discordShowPaused', t: 'toggle', l: 'Показывать статус на паузе', d: 'Иначе статус пропадает, пока музыка на паузе', dep: 'discordRpc'},
-  ]],
-  ['Производительность', 'speed', [
-    {k: 'trimMemory', t: 'toggle', l: 'Освобождать память в фоне', d: 'Когда окно свёрнуто или спрятано в трей — очищать кэш картинок и остановить визуальные эффекты. Музыка не прерывается'},
-    {k: 'eco', t: 'toggle', l: 'Экономичный режим', d: 'Без размытий, анимаций и фона из обложки — меньше нагрузка на процессор и видеокарту, дольше работа от батареи'},
-  ]],
-  ['Воспроизведение', 'play', [
-    {k: 'quality', t: 'seg', l: 'Формат потока', d: 'Если формат не подошёл, плеер сам попробует следующий', o: [['auto', 'Авто'], ['mp3', 'MP3'], ['aac', 'AAC']]},
-    {k: 'speed', t: 'range', l: 'Скорость воспроизведения', min: .5, max: 2, step: .05, f: v => (+v).toFixed(2).replace(/\.?0+$/, '') + '×'},
-    {k: 'seekStep', t: 'seg', l: 'Шаг перемотки стрелками', o: [[5, '5 с'], [10, '10 с'], [15, '15 с'], [30, '30 с']]},
-    {k: 'fade', t: 'toggle', l: 'Плавная пауза и старт', d: 'Звук мягко затухает при паузе и нарастает при запуске'},
-    {k: 'fadeMs', t: 'range', l: 'Длительность затухания', min: 100, max: 1500, step: 50, f: v => v + ' мс', dep: 'fade'},
-    {k: 'skipPreviews', t: 'toggle', l: 'Пропускать 30-секундные превью', d: 'Треки, которые SoundCloud отдаёт только отрывком'},
-    {k: 'resume', t: 'toggle', l: 'Восстанавливать очередь', d: 'После перезапуска продолжить с того же трека и места'},
-    {k: 'autoPlayOnStart', t: 'toggle', l: 'Сразу играть при запуске', dep: 'resume'},
-    {k: 'volumeStep', t: 'seg', l: 'Шаг громкости (колесо, ↑ ↓)', o: [[2, '2%'], [5, '5%'], [10, '10%']]},
-  ]],
-  ['Звук', 'eq', [
-    {k: 'eqOn', t: 'toggle', l: 'Эквалайзер', d: '10 полос, пресеты и предусиление'},
-    {t: 'button', l: 'Настройка эквалайзера', b: 'Открыть', fn: () => openEQ()},
-    {k: 'mono', t: 'toggle', l: 'Моно-звук', d: 'Сводит стерео в один канал — удобно с одним наушником'},
-  ]],
-  ['Окно и система', 'win', [
-    {k: 'closeToTray', t: 'toggle', l: 'Сворачивать в трей при закрытии', d: 'Музыка продолжит играть, значок останется рядом с часами'},
-    {k: 'startWithSystem', t: 'toggle', l: 'Запускать вместе с Windows'},
-    {k: 'startMinimized', t: 'toggle', l: 'При автозапуске — сразу в трей', dep: 'startWithSystem'},
-    {k: 'alwaysOnTop', t: 'toggle', l: 'Окно поверх всех окон'},
-    {k: 'miniOnTop', t: 'toggle', l: 'Мини-плеер поверх всех окон'},
-    {k: 'notifications', t: 'toggle', l: 'Уведомление о смене трека', d: 'Показывается, когда окно свёрнуто или не в фокусе'},
-    {k: 'globalHotkeys', t: 'toggle', l: 'Глобальные горячие клавиши', d: 'Ctrl+Alt+Пробел / ← / → / ↑ / ↓ / L работают из любой программы'},
-    {k: 'thumbar', t: 'toggle', l: 'Кнопки в превью на панели задач', d: 'Назад / пауза / вперёд при наведении на значок'},
-  ]],
-  ['Загрузки', 'down', [
-    {t: 'folder', l: 'Папка для загрузок'},
-    {k: 'fileTemplate', t: 'text', l: 'Шаблон имени файла', d: 'Доступно: {artist}, {title}, {genre}, {id}'},
-    {k: 'openAfterDownload', t: 'toggle', l: 'Показывать файл в папке после загрузки'},
-  ]],
-  ['ВКонтакте', 'vk', [{t: 'vk', l: 'Аккаунт ВКонтакте'}]],
-  ['SoundCloud', 'cloud', [
-    {k: 'client_id', t: 'text', l: 'client_id', d: 'Определяется сам. Очистите поле, если поиск перестал работать', ph: 'автоматически'},
-  ]],
-  ['Горячие клавиши', 'key', [{t: 'keys'}]],
-  ['Данные', 'data', [
-    {t: 'buttons', l: 'Библиотека', d: 'Перенос плейлистов и избранного, в том числе из старой версии (data/library.json)',
-      bs: [['Экспорт', () => api('exportLibrary').then(ok => ok && toast('Библиотека сохранена'))],
-        ['Импорт', () => api('importLibrary').then(lib => { if (lib) { S.lib = lib; renderSide(); toast('Библиотека импортирована'); } }).catch(e => toast(e.message, true))]]},
-    {t: 'buttons', l: 'История поиска', bs: [['Очистить', () => { localStorage.removeItem('recent'); renderRecent(); toast('История очищена'); }]]},
-    {t: 'buttons', l: 'Кэш', d: 'Обложки и временные данные', bs: [['Очистить кэш', () => api('clearCache').then(() => toast('Кэш очищен'))]]},
-    {t: 'buttons', l: 'Сброс', d: 'Вернуть все настройки по умолчанию (библиотека сохранится)', bs: [['Сбросить', async () => {
-      if (!await confirmBox('Сбросить настройки?', 'Все настройки вернутся к значениям по умолчанию.', 'Сбросить')) return;
-      S.set = await api('resetSettings'); applySettings(); renderSettings(); toast('Настройки сброшены');
-    }, 'danger']]},
-  ]],
-  ['Аккаунт и друзья', 'user', [{t: 'account', l: 'Аккаунт сервер друзья комната'}]],
-  ['О программе', 'info', [{t: 'about'}]],
-];
 const DSTAT = {
   on: ['ok', 'Подключено'], off: ['', 'Выключено'], reconnect: ['wait', 'Переподключаюсь…'],
   nodiscord: ['wait', 'Discord не запущен — подключусь, когда откроешь'], badid: ['bad', 'Discord отклонил ID приложения — проверь его'],
@@ -470,57 +357,60 @@ function uiPreview(kind) {
       <span class="m-list">${rows(3)}</span></span></span>`;
 }
 
-let settingsOpen = new Set();
-function renderSettings(keepScroll) {
-  const s = S.set, f = ($('#setFilter').value || '').toLowerCase();
+let settingsRevision = 0;
+async function renderSettings(keepScroll) {
+  const revision = ++settingsRevision;
+  const s = S.set;
   const ctl = it => {
     const v = s[it.k];
-    if (it.t === 'toggle') return `<button class="toggle${v ? ' on' : ''}" data-set="${it.k}" data-type="toggle"></button>`;
-    if (it.t === 'seg') return `<div class="seg">${it.o.map(([val, lab]) => `<button class="${String(v) === String(val) ? 'on' : ''}" data-set="${it.k}" data-type="seg" data-val="${val}">${esc(lab)}</button>`).join('')}</div>`;
-    if (it.t === 'select') return `<select class="field" data-set="${it.k}" data-type="select">${it.o.map(([val, lab]) => `<option value="${val}" ${String(v) === String(val) ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
-    if (it.t === 'range') return `<input type="range" class="range accent" data-set="${it.k}" data-type="range" min="${it.min}" max="${it.max}" step="${it.step}" value="${v}" style="--v:${(v - it.min) / (it.max - it.min) * 100}%"><span class="val">${it.f(+v)}</span>`;
-    if (it.t === 'colors') return `<div class="swatches">${ACCENTS.map(c => `<button style="background:${c}" class="${c === v ? 'on' : ''}" data-set="accent" data-type="color" data-val="${c}"></button>`).join('')}<input type="color" value="${v}" data-set="accent" data-type="picker" title="Свой цвет"></div>`;
-    if (it.t === 'text') return `<input class="field" data-set="${it.k}" data-type="text" value="${esc(v)}" placeholder="${esc(it.ph || '')}">`;
-    if (it.t === 'button') return `<button class="ghost" data-btn="${it._id}">${esc(it.b)}</button>`;
-    if (it.t === 'buttons') return it.bs.map((b, j) => `<button class="ghost ${b[2] || ''}" data-btn="${it._id}" data-j="${j}">${esc(b[0])}</button>`).join('');
-    if (it.t === 'bgpick') return `${s.bgImageUrl ? `<span class="bgthumb" style="background-image:url('${esc(s.bgImageUrl)}')"></span>` : ''}<button class="ghost" data-bg="pick">${s.bgImageUrl ? 'Заменить' : 'Выбрать…'}</button>${s.bgImageUrl ? '<button class="ghost" data-bg="clear">Убрать</button>' : ''}`;
     if (it.t === 'kcolor') return `<input type="color" value="${esc(v || curColor(it.k))}" data-set="${it.k}" data-type="kpicker">${v ? `<button class="ghost sm" data-reset="${it.k}">Сбросить</button>` : ''}`;
     if (it.t === 'ccolors') return `<div class="ccolors">${CCOLORS.map(([k, lab]) => `<label><input type="color" value="${esc(s[k] || curColor(k))}" data-set="${k}" data-type="kpicker"><span>${lab}</span></label>`).join('')}</div>`;
     if (it.t === 'gradpick') { const g = gradList(); return `<div class="gradpick"><span class="gprev" style="background:linear-gradient(90deg,${g.join(',')})"></span>${g.map((c, j) => `<input type="color" value="${esc(c)}" data-grad="${j}" title="Цвет ${j + 1}">`).join('')}${g.length < 5 ? '<button class="ghost sm" data-gradop="add" title="Добавить цвет">+</button>' : ''}${g.length > 2 ? '<button class="ghost sm" data-gradop="del" title="Убрать цвет">−</button>' : ''}<button class="ghost sm" data-gradop="rnd" title="Случайные цвета">🎲</button></div>`; }
-    if (it.t === 'videopick') return `${s.bgVideoUrl ? '<span class="muted small">видео выбрано</span>' : ''}<button class="ghost" data-bg="video">${s.bgVideoUrl ? 'Заменить' : 'Выбрать…'}</button>${s.bgVideoUrl ? '<button class="ghost" data-bg="clearvideo">Убрать</button>' : ''}`;
     if (it.t === 'dstatus') { const d = DSTAT[S.discord.status] || DSTAT.off; return `<span class="dstat ${d[0]}"><i></i>${esc(d[1] + (S.discord.status === 'on' && S.discord.user ? ' · ' + S.discord.user : ''))}</span>`; }
     if (it.t === 'uicards') return `<div class="uicards">${UI_KINDS.map(([val, lab, desc]) => `<button class="uicard${v === val ? ' on' : ''}" data-set="ui" data-type="seg" data-val="${val}">${uiPreview(val)}<b>${esc(lab)}</b><small>${esc(desc)}</small></button>`).join('')}</div>`;
     if (it.t === 'presets') return `<div class="themes">${PRESETS.map((p, j) => themeCard(p, 'preset', j)).join('')}</div>`;
     if (it.t === 'mythemes') return `<div class="themes">${(s.userThemes || []).map((p, j) => themeCard(p, 'user', j)).join('')}</div><div class="row-btns tight"><button class="ghost" data-theme-op="save">Сохранить текущий</button><button class="ghost" data-theme-op="import">Импорт…</button></div>`;
-    if (it.t === 'vk') return s.vkUser ? `<span class="vkuser">${s.vkUser.photo ? `<img src="${esc(s.vkUser.photo)}" alt="">` : ''}${esc(s.vkUser.name)}</span><button class="ghost" data-vk="open">Импорт</button><button class="ghost" data-vk="logout">Выйти</button>`
-      : `<button class="ghost" data-vk="login">Войти</button><button class="ghost" data-vk="token">Вставить токен</button>`;
-    if (it.t === 'folder') return `<span class="mono" title="${esc(s.downloadDirResolved)}">${esc(s.downloadDirResolved)}</span><button class="ghost" data-folder="pick">Изменить</button><button class="ghost" data-folder="open">Открыть</button>`;
-    return '';
   };
-  let id = 0;
-  const html = SCHEMA.map(([title, icon, items]) => {
-    const rows = items.map(it => {
-      it._id = id++;
-      if (it.t === 'keys') return f && !'горячие клавиши'.includes(f) ? '' : `<div class="keys">${KEYS.map(([k, d]) => `<span>${k.split(' ').map(x => /^[+/…или]+$/.test(x) ? x : `<kbd>${esc(x)}</kbd>`).join(' ')}</span><span>${esc(d)}</span>`).join('')}</div>`;
-      if (it.t === 'about') return f && !'о программе версия'.includes(f) ? '' : `<div class="set-row"><div class="lbl"><b>Sonora ${esc(s.version)}</b><span>Музыкальный плеер для SoundCloud, ВКонтакте и своих файлов. Плейлисты и настройки хранятся на этом компьютере, а аккаунт, друзья и комнаты — на сервере Sonora.</span></div>
-        <div class="ctl"><button class="ghost" data-about="data">Папка данных</button><button class="ghost" data-about="dev">Инструменты разработчика</button></div></div>`;
-      if (f && !(it.l + ' ' + (it.d || '') + ' ' + title).toLowerCase().includes(f)) return '';
-      if (it.vis && !it.vis(s)) return '';
-      const off = it.dep && !s[it.dep];
-      if (it.t === 'account') return window.Social ? Social.settingsHtml() : '';
-      const wide = ['presets', 'mythemes', 'ccolors', 'uicards'].includes(it.t);
-      if (wide) return `<div class="set-row wide"><div class="lbl"><b>${esc(it.l)}</b>${it.d ? `<span>${esc(it.d)}</span>` : ''}</div><div class="ctl">${ctl(it)}</div></div>`;
-      return `<div class="set-row" style="${off ? 'opacity:.45;pointer-events:none' : ''}"><div class="lbl"><b>${esc(it.l)}</b>${it.d ? `<span>${esc(it.d)}</span>` : ''}</div><div class="ctl">${ctl(it)}</div></div>`;
-    }).join('');
-    return rows ? `<div class="set-sec"><h2>${ICON[icon] || ''}${esc(title)}</h2>${rows}</div>` : '';
-  }).join('') || empty('Ничего не найдено');
+  const slots = {
+    keys: `<div class="keys">${KEYS.map(([k, d]) => `<span>${k.split(' ').map(x => /^[+/…или]+$/.test(x) ? x : `<kbd>${esc(x)}</kbd>`).join(' ')}</span><span>${esc(d)}</span>`).join('')}</div>`,
+    about: `<div class="set-row"><div class="lbl"><b>Sonora ${esc(s.version)}</b><span>Музыкальный плеер для SoundCloud, ВКонтакте и своих файлов. Плейлисты и настройки хранятся на этом компьютере, а аккаунт, друзья и комнаты — на сервере Sonora.</span></div>
+        <div class="ctl"><button class="ghost" data-about="data">Папка данных</button><button class="ghost" data-about="dev">Инструменты разработчика</button></div></div>`,
+    account: window.Social ? Social.settingsHtml() : ''
+  };
+  for (const t of ['kcolor','ccolors','gradpick','dstatus','uicards','presets','mythemes']) {
+    slots[t] = ctl({t,k:t === 'uicards' ? 'ui' : 'solidColor'});
+  }
+  let html;
+  try {
+    html = await api('settingsHtml',{settings:s,slots,icons:ICON,filter:$('#setFilter').value});
+  } catch (e) { toast(e.message,true); return; }
+  if (revision !== settingsRevision) return;
   const sc = $('#main').scrollTop;
-  $('#settingsBody').innerHTML = html;
+  $('#settingsBody').innerHTML = html || empty('Ничего не найдено');
   enhanceSelects($('#settingsBody'));
   if (keepScroll) $('#main').scrollTop = sc;
 }
 $('#setFilter').oninput = () => renderSettings();
-const allItems = () => SCHEMA.flatMap(x => x[2]);
+async function settingsButton(action) {
+  try {
+    switch (action) {
+      case 'css': return openCss();
+      case 'equalizer': return openEQ();
+      case 'discord': return window.open('https://discord.com/developers/applications');
+      case 'export': if (await api('exportLibrary')) toast('Библиотека сохранена'); break;
+      case 'import': {
+        const lib = await api('importLibrary');
+        if (lib) { S.lib = lib; renderSide(); toast('Библиотека импортирована'); }
+        break;
+      }
+      case 'recent': localStorage.removeItem('recent'); renderRecent(); toast('История очищена'); break;
+      case 'cache': await api('clearCache'); toast('Кэш очищен'); break;
+      case 'reset':
+        if (!await confirmBox('Сбросить настройки?', 'Все настройки вернутся к значениям по умолчанию.', 'Сбросить')) return;
+        S.set = await api('resetSettings'); applySettings(); renderSettings(); toast('Настройки сброшены');
+    }
+  } catch (e) { toast(e.message,true); }
+}
 $('#settingsBody').addEventListener('click', async e => {
   const el = e.target.closest('[data-set],[data-btn],[data-folder],[data-about],[data-bg],[data-reset],[data-gradop],[data-theme-op],[data-tcard],[data-tdel],[data-texp],[data-vk]'); if (!el) return;
   if (el.dataset.type === 'kpicker') return;
@@ -538,8 +428,8 @@ $('#settingsBody').addEventListener('click', async e => {
   if (el.dataset.bg === 'clearvideo') { S.set = await api('clearBackgroundVideo'); applySettings(); renderSettings(true); return; }
   if (el.dataset.bg === 'pick') { try { const r = await api('pickBackground'); if (r) { S.set = r; applySettings(); renderSettings(true); toast('Фон установлен'); } } catch (err) { toast(err.message, true); } return; }
   if (el.dataset.bg === 'clear') { S.set = await api('clearBackground'); applySettings(); renderSettings(true); return; }
-  if (el.dataset.btn !== undefined) { const it = allItems().find(x => x._id === +el.dataset.btn); if (it.fn) it.fn(); else it.bs[+el.dataset.j][1](); return; }
-  if (el.dataset.folder === 'pick') { const p = await api('pickFolder'); if (p) { S.set = await api('getSettings'); renderSettings(true); toast('Папка изменена'); } return; }
+    const v = +el.value, scale = ['zoom','titleScale'].includes(k);
+    el.style.setProperty('--v',(v - el.min) / (el.max - el.min) * 100 + '%'); el.nextElementSibling.textContent = (scale ? Math.round(v*100) : v) + el.dataset.unit;
   if (el.dataset.folder === 'open') return api('openFolder');
   if (el.dataset.about === 'data') return api('openDataFolder');
   if (el.dataset.about === 'dev') return window.sd.win('devtools');
@@ -548,7 +438,7 @@ $('#settingsBody').addEventListener('click', async e => {
     setSetting(k, !S.set[k]);
     if ((k === 'eqOn' || k === 'mono') && S.set[k]) ensureGraph();
   } else if (type === 'seg') {
-    const it = allItems().find(x => x.k === k); const val = it.o ? it.o.find(o => String(o[0]) === el.dataset.val)[0] : el.dataset.val;
+    const val = el.dataset.number === 'true' ? Number(el.dataset.val) : el.dataset.val;
     if (k === 'bgMode' && val === 'image' && !S.set.bgImageUrl) {
       try { const r = await api('pickBackground'); if (r) { S.set = r; applySettings(); renderSettings(true); } } catch (err) { toast(err.message, true); }
       return;
@@ -565,8 +455,8 @@ $('#settingsBody').addEventListener('click', async e => {
 $('#settingsBody').addEventListener('input', e => {
   const el = e.target; const k = el.dataset.set; if (!k) return;
   if (el.dataset.type === 'range') {
-    const it = allItems().find(x => x.k === k), v = +el.value;
-    el.style.setProperty('--v', (v - it.min) / (it.max - it.min) * 100 + '%'); el.nextElementSibling.textContent = it.f(v);
+    const v = +el.value, scale = ['zoom','titleScale'].includes(k);
+    el.style.setProperty('--v',(v - el.min) / (el.max - el.min) * 100 + '%'); el.nextElementSibling.textContent = (scale ? Math.round(v*100) : v) + el.dataset.unit;
     S.set[k] = v; if (k !== 'zoom') applySettings();
   } else if (el.dataset.type === 'picker') { setAccent(el.value); }
   else if (el.dataset.type === 'kpicker') { S.set[k] = el.value; applySettings(); }
@@ -829,64 +719,84 @@ function toggleLike(t) {
 function refreshLists() { $$('.track[data-key]').forEach(r => { const t = S.lists[r.dataset.key]?.[+r.dataset.i]; const b = r.querySelector('[data-act=like]'); if (t && b) b.classList.toggle('on', liked(t.id)); }); }
 
 /* ---------- очередь ---------- */
-function shuffled(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-function playList(tracks, i, meta) {
-  const start = tracks[i];
-  let list = tracks.filter(t => t.streamable !== false);
-  if (S.set.skipPreviews) list = list.filter(t => !t.snippet || t === start);
-  if (!list.length) return toast('В этом списке нет доступных для прослушивания треков', true);
-  S.orig = list.slice();
-  S.queue = list.slice();
-  S.idx = Math.max(0, S.queue.indexOf(start));
-  if (S.shuffle) { const cur = S.queue[S.idx]; S.queue = [cur, ...shuffled(S.queue.filter(t => t !== cur))]; S.idx = 0; }
-  S.source = meta ? {title: meta.title || 'Плейлист', artwork: meta.artwork || list[0].artwork, open: meta.key === 'lib' ? {lib: String(meta.id)} : meta.kind === 'files' ? {view: 'files'} : meta.vk ? {vk: meta.vk} : meta.url ? {url: meta.url} : null}
-    : {title: 'Подборка', artwork: list[0].artwork};
-  load();
+// Rust returns an edit in terms of array positions. Reuse actual track
+// objects so a title/cover edit stays visible in every open view.
+let queuePending = Promise.resolve();
+function queueAction(action,{tracks=[],meta,...args}={}) {
+  queuePending = queuePending.then(async () => {
+    const snapshot = S.queue, idx = S.idx, length = snapshot.length;
+    let original;
+    if (action === 'shuffle' && S.shuffle) {
+      const positions = new Map();
+      for (let i=S.orig.length-1;i>=0;i--) {
+        const track = S.orig[i];
+        if (!positions.has(track)) positions.set(track,[]);
+        positions.get(track).push(i);
+      }
+      original = snapshot.map((t,i)=>positions.get(t)?.pop() ?? length+i);
+    }
+    const change = await api('queue',{
+      action,...args,len:length,idx,shuffle:S.shuffle,repeat:S.repeat,
+      sleep:!!S.sleep?.endOfTrack,restart:audio.currentTime>3,skip:S.set.skipPreviews,
+      flags:tracks.map(t=>t.streamable===false?0:t.snippet?2:1),
+      original,
+      seed:crypto.getRandomValues(new Uint32Array(1))[0],
+      meta:meta && {title:meta.title,artwork:meta.artwork,key:meta.key,id:meta.id,kind:meta.kind,vk:meta.vk,url:meta.url}
+    });
+    // The room may have advanced while this command was in flight.
+    if (!change || S.queue !== snapshot || S.idx !== idx || snapshot.length !== length) return;
+    if (change.message) toast(change.message);
+    if (change.idx === undefined) return;
+    const pool = action === 'play' ? tracks : snapshot;
+    if (change.original) S.orig = change.original.map(i=>pool[i]);
+    if (change.order) S.queue = change.order.map(i=>pool[i]);
+    if (change.insert) {
+      const add = change.insert.items.map(i=>tracks[i]);
+      S.queue.splice(change.insert.at,0,...add);
+      S.orig.push(...add);
+    }
+    if (change.remove !== undefined) {
+      const [removed] = S.queue.splice(change.remove,1), at = S.orig.indexOf(removed);
+      if (at >= 0) S.orig.splice(at,1);
+    }
+    if (change.source) {
+      S.source = change.source;
+      S.source.artwork ||= tracks[change.artIndex]?.artwork;
+    }
+    S.idx = change.idx;
+    if (change.shuffle !== undefined) S.shuffle = change.shuffle;
+    if (change.repeat) S.repeat = change.repeat;
+    syncModes();
+    switch (change.effect) {
+      case 'load': S.autoAdv = !!args.auto; load(); break;
+      case 'rewind': audio.currentTime=0; break;
+      case 'replay': audio.currentTime=0; play(); break;
+      case 'stop': audio.pause(); audio.currentTime=0; break;
+      case 'sleep': S.sleep=null; renderChips(); audio.pause(); toast('Таймер сна: воспроизведение остановлено'); break;
+      default: renderQueue(); renderSource(); saveState();
+    }
+  }).catch(e => toast(e.message,true));
+  return queuePending;
 }
-function addToQueue(tracks) {
-  tracks = tracks.filter(t => t.streamable !== false);
-  if (!tracks.length) return;
-  const wasEmpty = !S.queue.length;
-  S.queue.push(...tracks); S.orig.push(...tracks);
-  if (wasEmpty) { S.idx = 0; S.source = {title: 'Очередь', artwork: tracks[0].artwork}; load(); }
-  renderQueue(); renderSource(); toast(tracks.length > 1 ? `В очередь добавлено: ${tracks.length}` : 'Добавлено в очередь');
-  saveState();
-}
-function playNext(t) {
-  if (!S.queue.length) return addToQueue([t]);
-  S.queue.splice(S.idx + 1, 0, t); S.orig.push(t); renderQueue(); renderSource(); toast('Будет следующим'); saveState();
-}
-function removeFromQueue(i) {
-  if (i === S.idx) return toast('Этот трек сейчас играет');
-  const [t] = S.queue.splice(i, 1); if (i < S.idx) S.idx--;
-  const j = S.orig.indexOf(t); if (j >= 0) S.orig.splice(j, 1);
-  renderQueue(); renderSource(); saveState();
-}
-function toggleShuffle() {
-  S.shuffle = !S.shuffle;
-  const cur = S.queue[S.idx];
-  if (S.queue.length > 1) {
-    if (S.shuffle) { S.orig = S.queue.slice(); const before = S.queue.slice(0, S.idx + 1); S.queue = before.concat(shuffled(S.queue.slice(S.idx + 1))); }
-    else { const set = new Set(S.queue); S.queue = S.orig.filter(t => set.has(t)); S.idx = Math.max(0, S.queue.indexOf(cur)); }
-  }
-  syncModes(); renderQueue(); toast(S.shuffle ? 'Перемешивание включено' : 'Перемешивание выключено'); saveState();
-}
-function cycleRepeat() {
-  S.repeat = {off: 'all', all: 'one', one: 'off'}[S.repeat];
-  syncModes(); toast({off: 'Повтор выключен', all: 'Повтор очереди', one: 'Повтор трека'}[S.repeat]); saveState();
-}
-$('#qClear').onclick = () => { const cur = S.queue[S.idx]; S.queue = cur ? [cur] : []; S.orig = S.queue.slice(); S.idx = cur ? 0 : -1; renderQueue(); renderSource(); saveState(); };
-$('#qShuffleNow').onclick = () => { if (S.queue.length < 3) return; S.queue = S.queue.slice(0, S.idx + 1).concat(shuffled(S.queue.slice(S.idx + 1))); renderQueue(); toast('Порядок перемешан'); saveState(); };
+function playList(tracks,pos,meta) { return queueAction('play',{tracks,pos,meta}); }
+function addToQueue(tracks) { return queueAction('append',{tracks}); }
+function playNext(t) { return queueAction('insert',{tracks:[t]}); }
+function removeFromQueue(pos) { return queueAction('remove',{pos}); }
+function toggleShuffle() { return queueAction('shuffle'); }
+function cycleRepeat() { return queueAction('repeat'); }
+$('#qClear').onclick = () => queueAction('clear');
+$('#qShuffleNow').onclick = () => queueAction('reshuffle');
 
 function renderQueue() {
   if (S.view !== 'now') return;
   S.lists.queue = S.queue; S.meta.queue = {kind: 'queue'};
   const left = S.queue.slice(S.idx + 1).reduce((a, t) => a + (t.duration || 0), 0);
   $('#qInfo').textContent = S.queue.length ? `${plural(S.queue.length, 'трек', 'трека', 'треков')} · осталось ${fmt(left + Math.max(0, (S.cur?.duration || 0) - audio.currentTime * 1000))}` : '';
+  const likedIds = new Set(S.lib.liked.map(t=>t.id));
   $('#npQueue').innerHTML = S.queue.length ? S.queue.map((t, i) => `<div class="track qrow${i === S.idx ? ' playing' : ''}${i < S.idx ? ' played' : ''}" draggable="true" data-key="queue" data-i="${i}" data-id="${esc(t.id)}">
     <img class="cover" loading="lazy" src="${esc(t.artwork)}" alt="">
     <div class="info"><b>${esc(t.title)}${srcTag(t)}</b><span>${esc(t.artist)}</span></div>
-    <div class="acts"><button class="icon${liked(t.id) ? ' on' : ''}" data-act="like" title="В избранное">${ICON.heart}</button>
+    <div class="acts"><button class="icon${likedIds.has(t.id) ? ' on' : ''}" data-act="like" title="В избранное">${ICON.heart}</button>
       <button class="icon" data-act="menu" title="Ещё"><svg viewBox="0 0 24 24" class="fill"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>
       <button class="icon" data-act="rmq" title="Убрать из очереди">${ICON.x}</button></div>
     <span class="dur">${i === S.idx ? '<span class="eqbars"><i></i><i></i><i></i></span>' : fmt(t.duration)}</span></div>`).join('')
@@ -905,9 +815,7 @@ $('#npQueue').addEventListener('dragover', e => {
 });
 $('#npQueue').addEventListener('drop', e => {
   e.preventDefault(); const r = e.target.closest('.track'); if (dragI < 0 || !r) return;
-  let to = +r.dataset.i; if (to === dragI) return;
-  const cur = S.queue[S.idx]; const [t] = S.queue.splice(dragI, 1); if (to > dragI) to--;
-  S.queue.splice(to, 0, t); S.idx = S.queue.indexOf(cur); renderQueue(); saveState();
+  queueAction('move',{pos:dragI,to:+r.dataset.i});
 });
 
 /* ---------- плеер ---------- */
@@ -996,20 +904,8 @@ function togglePlay() {
   if (!audio.currentSrc && !S.hls) return load(S.pendingPos || 0, true).then(() => { S.pendingPos = 0; });
   audio.paused ? play() : pause();
 }
-function next(auto) {
-  if (!S.queue.length) return;
-  S.autoAdv = !!auto;
-  if (auto && S.repeat === 'one') { audio.currentTime = 0; play(); return; }
-  if (auto && S.sleep && S.sleep.endOfTrack) { S.sleep = null; renderChips(); audio.pause(); toast('Таймер сна: воспроизведение остановлено'); return; }
-  if (S.idx + 1 < S.queue.length) S.idx++;
-  else if (S.repeat === 'all' || !auto) { S.idx = 0; if (S.shuffle && S.queue.length > 2) S.queue = shuffled(S.queue); }
-  else { audio.pause(); audio.currentTime = 0; return; }
-  load();
-}
-function prev() {
-  if (audio.currentTime > 3 || S.idx <= 0) { audio.currentTime = 0; return; }
-  S.idx--; load();
-}
+function next(auto) { return queueAction('next',{auto:!!auto}); }
+function prev() { return queueAction('prev'); }
 function seekTo(sec) { if (isFinite(audio.duration)) audio.currentTime = clamp(sec, 0, audio.duration - .2); syncProgress(); }
 function seekBy(d) { seekTo(audio.currentTime + d); }
 
@@ -1247,39 +1143,20 @@ function speedMenu(x, y) {
 function applyAccentFromCover(url) {
   if (!url || !S.set.coverAccent) { applySettings(); return; }
   const im = new Image(); im.crossOrigin = 'anonymous';
-  im.onload = () => {
+  im.onload = async () => {
     if (S.cur?.artwork !== url) return;
     try {
       const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d', {willReadFrequently: true});
       x.drawImage(im, 0, 0, 32, 32); const d = x.getImageData(0, 0, 32, 32).data;
-      const buckets = Array.from({length: 18}, () => ({w: 0, r: 0, g: 0, b: 0}));
-      for (let i = 0; i < d.length; i += 4) {
-        const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
-        const s = mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1));
-        if (s < .25 || l < .15 || l > .85) continue;
-        let h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4; h = (h * 60 + 360) % 360;
-        const k = buckets[Math.floor(h / 20) % 18], w = s * (1 - Math.abs(l - .5));
-        k.w += w; k.r += d[i] * w; k.g += d[i + 1] * w; k.b += d[i + 2] * w;
-      }
-      const best = buckets.reduce((a, b) => b.w > a.w ? b : a);
-      S.coverColor = best.w > 4 ? normalizeAccent(best.r / best.w, best.g / best.w, best.b / best.w) : null;
+      const accent = await api('accent',{pixels:Array.from(d),light:S.set.theme==='light'});
+      if (S.cur?.artwork !== url) return;
+      S.coverColor = accent;
     } catch (e) { S.coverColor = null; }
     applySettings();
   };
   im.onerror = () => applySettings();
   im.src = url;
 }
-function normalizeAccent(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let h = 0, s, l = (mx + mn) / 2;
-  const dd = mx - mn; s = dd ? dd / (1 - Math.abs(2 * l - 1)) : 0;
-  if (dd) h = mx === r ? ((g - b) / dd + 6) % 6 : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4;
-  h *= 60; s = Math.max(s, .6); l = S.set.theme === 'light' ? .45 : clamp(l, .58, .66);
-  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(h / 60 % 2 - 1)), m = l - c / 2;
-  const [R, G, B] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
-  return '#' + [R, G, B].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
-}
-
 function notifyTrack(t) {
   if (!S.set.notifications || document.hasFocus() || !playedOnce) return;
   try { new Notification(t.title, {body: t.artist, icon: t.artwork || undefined, silent: true}); } catch (e) { /* без уведомлений */ }
@@ -1763,41 +1640,13 @@ $('#listFileInput').onchange = async e => {
   $('#listText').value = txt; $('#listName').value = f.name.replace(/\.[^.]+$/, '');
   e.target.value = '';
 };
-function parseList(txt) {
-  const out = [], seen = new Set();
-  for (let l of String(txt).split(/\r?\n/)) {
-    l = l.trim();
-    const inf = l.match(/^#EXTINF:[^,]*,(.+)$/i); if (inf) l = inf[1];
-    else if (!l || l.startsWith('#') || /^[a-z]:\\|^\/|^https?:/i.test(l)) continue;
-    l = l.replace(/^\s*\d{1,4}\s*[.)\-:]\s+/, '').replace(/\s+\d{1,2}:\d{2}(:\d{2})?\s*$/, '').replace(/\t|;|\s\|\s/g, ' — ').replace(/^"|"$/g, '').trim();
-    if (l.length < 2) continue;
-    const k = l.toLowerCase(); if (seen.has(k)) continue; seen.add(k);
-    out.push(l); if (out.length >= 1500) break;
-  }
-  return out;
-}
-const STOP = new Set(['feat', 'ft', 'featuring', 'official', 'video', 'audio', 'lyrics', 'music', 'clip', 'remastered', 'remaster', 'hd', 'hq', 'the', 'и', 'prod']);
-const toks = s => String(s).toLowerCase().replace(/ё/g, 'е').replace(/[([{].*?[)\]}]/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(w => w && !STOP.has(w));
-function bestMatch(line, items) {
-  const want = toks(line); if (!want.length) return null;
-  const parts = line.split(/\s[-–—]\s/), wantTitle = toks(parts[1] || parts[0]);
-  let best = null, bs = 0;
-  for (const t of items) {
-    if (t.streamable === false) continue;
-    const have = new Set(toks(t.artist + ' ' + t.title));
-    let hit = 0; for (const w of want) if (have.has(w)) hit++;
-    let sc = hit / want.length;
-    const th = new Set(toks(t.title)); let tt = 0; for (const w of wantTitle) if (th.has(w)) tt++;
-    sc += wantTitle.length ? tt / wantTitle.length * .3 : 0;
-    if (t.snippet) sc -= .25;
-    if (sc > bs) { bs = sc; best = t; }
-  }
-  return bs >= .5 ? best : null;
-}
 let listJob = null;
 $('#listGo').onclick = async () => {
   if (listJob) { listJob.stop = true; return; }
-  const lines = parseList($('#listText').value);
+  let lines;
+  try { lines = await api('parseList', $('#listText').value); }
+  catch (e) { return toast(e.message,true); }
+  if (listJob) return;
   if (!lines.length) return toast('Список пуст — вставь строки «Исполнитель — Название»', true);
   const name = $('#listName').value.trim() || 'Импорт из списка';
   const job = listJob = {stop: false}, found = new Array(lines.length).fill(null);
@@ -1809,7 +1658,7 @@ $('#listGo').onclick = async () => {
     while (!job.stop && next < lines.length) {
       const i = next++;
       for (let attempt = 0; attempt < 2; attempt++) {
-        try { const r = await api('search', {type: 'tracks', q: lines[i], offset: 0}); found[i] = bestMatch(lines[i], r.items || []); break; }
+        try { found[i] = await api('search', {type:'tracks', q:lines[i], offset:0, best:true}); break; }
         catch (e) { if (attempt) break; await new Promise(r => setTimeout(r, 2500)); }
       }
       done++; if (done % 2 === 0 || done === lines.length) draw();

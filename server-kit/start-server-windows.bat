@@ -3,7 +3,9 @@ chcp 65001 >nul
 rem Sonora Server на Windows-компьютере (круглосуточный ПК друга / домашний сервер).
 rem Нужен Node.js LTS: https://nodejs.org
 cd /d "%~dp0.."
+where cargo >nul 2>nul || (echo Установи Rust с https://rustup.rs/ & pause & exit /b 1)
 where node >nul 2>nul || (echo Установи Node.js LTS с https://nodejs.org & pause & exit /b 1)
+cargo build --release || (pause & exit /b 1)
 netsh advfirewall firewall show rule name="Sonora Server" >nul 2>nul || netsh advfirewall firewall add rule name="Sonora Server" dir=in action=allow protocol=TCP localport=8787 >nul 2>nul
 set PORT=8787
 set HOST=0.0.0.0

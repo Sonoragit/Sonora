@@ -1,0 +1,9 @@
+*
+!src/
+!src/**
+!native.js
+!Cargo.toml
+!Cargo.lock
+!server/
+!server/sonora-server.js
+server/sonora-data/

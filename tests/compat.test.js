@@ -1,0 +1,240 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const {join} = require('node:path');
+const {Readable} = require('node:stream');
+const {EventEmitter} = require('node:events');
+const native = require('../native');
+const start = require('../server/sonora-server').start;
+function temp(t) {
+  const dir = fs.mkdtempSync(join(require('node:os').tmpdir(),'sonora-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  return dir;
+}
+test('local IDs, Unicode paths, ID3v1, hidden directories and fallback names', async t => {
+  const dir = temp(t), core = native('desktop',dir);
+  try {
+    const file = join(dir,'01. Тест — 123.mp3');
+    fs.writeFileSync(file,Buffer.from('ID3'));
+    const tag = Buffer.alloc(128);
+    tag.write('TAGabc'); tag.write('Artist',33);
+    fs.writeFileSync(join(dir,'b.mp3'),tag);
+    fs.mkdirSync(join(dir,'.skip')); fs.writeFileSync(join(dir,'.skip','c.mp3'),tag);
+    const tracks = await core.call('addPaths',[dir,file]);
+    assert.equal(tracks.length,2);
+    const a=tracks[0];
+    assert.equal(a.id,'f'+crypto.createHash('sha1').update(file).digest('hex').slice(0,14));
+    assert.equal(a.src,'sonora://media/'+Buffer.from(file).toString('base64url')+'.mp3');
+    assert.equal(a.artist,'Тест'); assert.equal(a.title,'123');
+    assert.equal(tracks[1].title,'abc'); assert.equal(tracks[1].artist,'Artist');
+    assert.deepEqual(await core.call('filesExist',[file,dir]),[true,false]);
+  } finally {await core.close();}
+});
+test('recover library, merge numeric and string IDs, settings and themes',async t=>{
+  const dir=temp(t), core=native('desktop',dir);
+  try {
+    const lib={liked:[{id:1}],playlists:[],files:[],local:[]};
+    await core.call('saveLibrary',lib);
+    await core.call('saveLibrary',{...lib,liked:[]});
+    fs.writeFileSync(join(dir,'library.json'),'{');
+    assert.deepEqual(await core.call('getLibrary'),lib);
+    const file=join(dir,'example.sonora-theme.json');
+    fs.writeFileSync(file,JSON.stringify({liked:[{id:'1'},{id:2},{id:2}]}));
+    const merged=await core.call('importLibrary',file);
+    assert.deepEqual(merged.liked,[{id:1},{id:2}]);
+    await assert.rejects(core.call('saveLibrary',{}));
+    await core.call('exportLibrary',file);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)),merged);
+    await core.call('saveState',{queue:[1],pos:22});
+    assert.equal((await core.call('getState')).pos,22);
+    await core.call('exportTheme',{path:file,theme:{values:{theme:'warm'}}});
+    assert.deepEqual(await core.call('importTheme',file),{name:'example',values:{theme:'warm'}});
+    assert.deepEqual(await core.call('waveform',{samples:[0,70,140]}),[0,0.5,1]);
+  } finally {await core.close();}
+});
+
+// Exercise the actual HTTP request listener with in-memory streams.
+// Only binding a TCP socket is replaced. Rust, scrypt and disk I/O are real.
+test('HTTP + SSE, legacy scrypt, sessions, friendships, room permissions and queue deltas',async t=>{
+  const dataDir=temp(t);
+  const old={id:'legacy',login:'old',name:'Old',salt:'010203',friends:[],inReq:[],outReq:[],showcase:[]};
+  old.hash=crypto.scryptSync('test-123',old.salt,64).toString('hex');
+  fs.writeFileSync(join(dataDir,'db.json'),JSON.stringify({users:{legacy:old},sessions:{}}));
+  t.mock.method(http.Server.prototype,'listen',function(port,host,ready){ready();return this;});
+  t.mock.method(http.Server.prototype,'address',()=>({port:8787}));
+  let srv=await start({dataDir});
+  try {
+    const api=async(method,url,token,body,code=200)=>{
+      const req=Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
+      Object.assign(req,{method,url,socket:{remoteAddress:'local'},headers:{authorization:token?'Bearer '+token:''}});
+      const res=Object.assign(new EventEmitter(),{frames:[],setHeader(){},writeHead(c){this.code=c;},
+        write(line){this.frames.push(line);},end(data){this.data=data;this.emit('close');}});
+      await srv.server.listeners('request')[0](req,res);
+      assert.equal(res.code,code,url+' '+String(res.data).slice(0,130));
+      if(!res.data)return res;
+      return JSON.parse(res.data).data;
+    };
+    const register=(login)=>api('POST','/auth/register','',{login,password:'test-123'});
+    const a=await api('POST','/auth/login','',{login:'old',password:'test-123'});
+    await api('POST','/auth/login','',{login:'old',password:'incorrect'},401);
+    const b=await register('second'), c=await register('third');
+    assert.equal((await api('GET','/ping')).users,3);
+    const stream=await api('GET','/events',b.token);
+    assert.match(stream.frames[0],/event: hello/);
+    await api('PATCH','/me',a.token,{name:'Слушатель',showcase:[{id:123,path:'private'}]});
+    const user=await api('GET','/users/legacy',b.token);
+    assert.equal(user.name,'Слушатель');assert.deepEqual(user.showcase,[{id:'123'}]);
+    assert.equal(user.hash,undefined);
+    assert.equal((await api('GET','/users/search?q=old',b.token))[0].id,'legacy');
+    await api('POST','/friends/request',a.token,{id:b.user.id});
+    assert.match(stream.frames.at(-1),/event: friends/);
+    await api('POST','/friends/accept',b.token,{id:a.user.id});
+    assert.equal((await api('GET','/friends',a.token)).friends[0].id,b.user.id);
+    const room=await api('POST','/rooms',a.token,{open:false});
+    const path='/rooms/'+room.id;
+    await api('POST',path+'/invite',a.token,{id:b.user.id});
+    await api('POST','/rooms/join',b.token,{id:room.id});
+    await api('POST','/rooms/join',c.token,{id:room.id},403);
+    await api('POST',path+'/state',b.token,{playing:true},403);
+    await api('POST',path+'/state',a.token,{queue:[{id:'1'}]});
+    await api('POST',path+'/state',a.token,{playing:true,pos:30});
+    assert.match(stream.frames.at(-1),/event: roomState/);
+    assert.doesNotMatch(stream.frames.at(-1),/"queue"/);
+    const state=(await api('GET','/rooms/current',b.token)).state;
+    assert.equal(state.rev,2);assert.equal(state.qrev,1);assert.equal(state.queue.length,1);
+    await api('POST',path+'/chat',b.token,{text:'hello'});
+    await api('POST',path+'/leave',a.token,{});
+    assert.equal((await api('GET','/rooms/current',b.token)).host,b.user.id);
+    await api('POST','/me/password',a.token,{old:'test-123',password:'test-456'});
+    await api('POST','/auth/logout',b.token,{});
+    await srv.close();
+    srv=await start({dataDir});
+    await api('GET','/me',b.token,undefined,401);
+    assert.equal((await api('GET','/me',a.token)).name,'Слушатель');
+    await api('POST','/auth/login','',{login:'old',password:'test-456'});
+  } finally {await srv.close();}
+});
+
+test('provider pagination, ordered tracks, preview matching and stream fallback',async t=>{
+  const dir=temp(t);
+  const calls=[];
+  const media={transcodings:[
+    {format:{protocol:'hls',mime_type:'audio/ogg'},url:'ogg'},
+    {format:{protocol:'hls',mime_type:'audio/mp4'},url:'aac'},
+    {format:{protocol:'progressive',mime_type:'audio/mpeg'},url:'mp3'}
+  ]};
+  const track={id:11,kind:'track',user:{username:'Тест'},title:'Пример',media,artwork_url:'test-large.jpg'};
+  const core=native('desktop',dir,undefined,async (op,args)=>{
+    if(op==='track')return track;
+    const [url,p]=args;
+    calls.push(url);
+    switch(url){
+      case '/resolve':return p.url.endsWith('/sets/test') ? {kind:'playlist',tracks:[{id:2},track]} : {id:3,kind:'user',username:'abc'};
+      case '/tracks':return [{...track,id:2}];
+      case '/users/3/track_likes':return {collection:[{track},{track}],next_href:'https://api-v2.soundcloud.com/page2'};
+      case 'https://api-v2.soundcloud.com/page2':return {collection:[{track:{...track,id:2}}]};
+      case '/search/tracks':return {collection:[{...track,id:1,policy:'SNIP'},track]};
+      case 'mp3':throw Error('offline');
+      case 'aac':return {url:'example'};
+      case 'audio.getPlaylistById':return {title:'Плейлист'};
+      case 'audio.get':return {count:2,items:[{id:p.offset,owner_id:-9,access_key:'k',duration:30}]};
+      default:throw Error(url);
+    }
+  });
+  const api=(name,arg)=>core.call('provider',{name,arg});
+  try {
+    assert.deepEqual(await core.call('parseList','#EXTM3U\n#EXTINF:42,Тест — Пример\nТест — Пример\n/a.mp3'),['Тест — Пример']);
+    const [match,playlist,likes,vk,stream]=await Promise.all([
+      api('search',{q:'тест — пример',best:true}),api('resolve','https://soundcloud.com/test/sets/test'),
+      api('likes',{url:'@abc'}),api('vkResolve','https://vk.com/music/playlist/-9_2_key'),api('stream',11)
+    ]);
+    assert.equal(match.id,11);assert.equal(match.artwork,'test-t500x500.jpg');
+    assert.deepEqual(playlist.tracks.map(t=>t.id),[2,11]);
+    assert.deepEqual(likes.tracks.map(t=>t.id),[11,2]);
+    assert.equal(vk.tracks[1].vkId,'-9_1_k');assert.equal(vk.tracks[0].duration,30000);
+    assert.deepEqual(stream,{index:1,total:2,hls:true,mime:'audio/mp4',url:'example'});
+    assert.ok(!calls.includes('ogg'));
+    await assert.rejects(api('resolve','https://soundcloud.com.invalid/track'));
+  } finally {await core.close();}
+});
+
+test('renderer submits ordered queue operations and keeps object identity',async t=>{
+  const dir=temp(t),core=native('desktop',dir);
+  const src=fs.readFileSync(join(__dirname,'../renderer/app.js'),'utf8');
+  const controller=src.slice(src.indexOf('let queuePending ='),src.indexOf('function renderQueue()'));
+  const S={queue:[],orig:[],idx:-1,shuffle:false,repeat:'off',set:{}};
+  const loads=[],errors=[];
+  const noop=()=>{};
+  const ctx={S,crypto:crypto.webcrypto,$:()=>({}),api:core.call,audio:{currentTime:0},syncModes:noop,
+    renderSource:noop,renderQueue:noop,saveState:noop,load:()=>loads.push(S.idx),toast:(m,e)=>{if(e)errors.push(m);}};
+  try {
+    const action=Function(...Object.keys(ctx),controller+';return queueAction;')(...Object.values(ctx));
+    const a={id:1},b={id:2},c={id:3};
+    await action('play',{tracks:[a,b,a,c],pos:0});
+    await action('shuffle');
+    await action('shuffle');
+    assert.deepEqual(S.queue,[a,b,a,c]);
+    await Promise.all([action('next'),action('next'),action('prev')]);
+    assert.deepEqual(loads,[0,1,2,1]);
+    await action('remove',{pos:0});
+    assert.equal(S.queue[S.idx],b);
+    await action('insert',{tracks:[c]});
+    assert.equal(S.queue[S.idx+1],c);
+    await action('clear');
+    assert.deepEqual(S.queue,[b]);assert.deepEqual(errors,[]);
+  } finally {await core.close();}
+});
+
+test('Electron main entry, native initialization, IPC and orderly exit', {timeout:8000}, async t=>{
+  const dir=temp(t);
+  const root=join(__dirname,'..');
+  fs.writeFileSync(join(dir,'settings.json'),JSON.stringify({accHost:false,discordRpc:false,compact:true}));
+  const app=new EventEmitter(), noop=()=>{};
+  let ready,fail,invoke,finish;
+  const started=new Promise((ok,no)=>{ready=ok;fail=no;});
+  const stopped=new Promise(ok=>{finish=ok;});
+  Object.assign(app,{whenReady:async()=>{},getVersion:()=> '1.0.0',getPath:()=>dir,commandLine:{appendSwitch:noop},
+    requestSingleInstanceLock:()=>true,setAppUserModelId:noop,quit:finish});
+  const electron={
+    app,protocol:{registerSchemesAsPrivileged:noop,handle:noop},
+    ipcMain:{on:noop,handle:(event,fn)=>{invoke=fn;}},
+    nativeImage:{createFromPath:noop},dialog:{showErrorBox:(_,msg)=>fail(Error(msg))},
+    Menu:{buildFromTemplate:noop},globalShortcut:{register:noop,unregisterAll:noop},
+    session:{defaultSession:{webRequest:{onHeadersReceived:noop}}},
+    Tray:class extends EventEmitter {setToolTip(){}setContextMenu(){}},
+    BrowserWindow:class extends EventEmitter {
+      constructor(){super();this.webContents=Object.assign(new EventEmitter(),{send:noop,setWindowOpenHandler:noop});}
+      setMenu(){}loadFile(){ready();}isDestroyed(){return false;}setThumbarButtons(){}setAlwaysOnTop(){}setIcon(){}
+    }
+  };
+  const loader=require('node:module').createRequire(join(root,'main.js'));
+  const electronRequire=name=>name==='electron'?electron:loader(name);
+  const env=Object.assign(new EventEmitter(),{argv:[],platform:process.platform});
+  Function('require','process','__dirname',fs.readFileSync(join(root,'main.js'),'utf8'))(electronRequire,env,root);
+  await started;
+  const call=async(op,arg)=>{
+    const r=await invoke({},op,arg);assert.ok(r.ok,r.error);return r.data;
+  };
+  try {
+    assert.equal((await call('getSettings')).density,'compact');
+    assert.deepEqual((await call('getLibrary')).files,[]);
+    const cfg=await call('setSettings',{theme:'light'});
+    const html=await call('settingsHtml',{settings:cfg,filter:'тема'});
+    assert.match(html,/value="light" selected/);
+    const src=join(dir,'постер.png');
+    fs.writeFileSync(src,'example');
+    const changed=await call('setBackgroundFrom',src);
+    assert.ok(fs.existsSync(changed.bgImage));assert.equal(changed.bgMode,'image');
+    await call('clearBackground');
+    assert.ok(fs.existsSync(src));assert.ok(!fs.existsSync(changed.bgImage));
+    assert.deepEqual(await call('parseList','A - B\nA - B'),['A - B']);
+  } finally {
+    app.emit('before-quit');
+    app.emit('will-quit',{preventDefault:noop});
+    await stopped;
+  }
+  assert.equal(JSON.parse(fs.readFileSync(join(dir,'settings.json'))).theme,'light');
+});
