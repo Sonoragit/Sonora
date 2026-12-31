@@ -5,13 +5,14 @@ use super::*;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc, Mutex};
+mod lyrics;
 mod soundcloud;
 mod vk;
 type Jobs = HashMap<u64, mpsc::Sender<V>>;
 #[derive(Default)]
 pub struct Pool(Arc<Mutex<Jobs>>);
 impl Pool {
-    pub fn dispatch(&self, msg: &mut V) -> Result<bool> {
+    pub fn dispatch(&self, dir: &Path, msg: &mut V) -> Result<bool> {
         if let Some(id) = msg["reply"].as_u64() {
             if let Some(tx) = self.0.lock().unwrap().get(&id) {
                 let _ = tx.send(msg.take());
@@ -33,12 +34,15 @@ impl Pool {
             active.insert(id, tx);
         }
         let data = msg["data"].take();
+        let dir = dir.to_path_buf();
         std::thread::spawn(move || {
             let client = Client { id, rx };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let op = s(&data["name"]);
                 let arg = &data["arg"];
-                if op.starts_with("vk") {
+                if op == "lyrics" {
+                    client.lyrics(&dir, arg)
+                } else if op.starts_with("vk") {
                     client.vk_command(op, arg, &data["user"])
                 } else {
                     client.sc_command(op, arg, &data)

@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const {exportFile} = require('./native');
 
 module.exports = function install(ctx) {
-  const {H, net, shell, getSettings, downloadDir, downloads, pushDownloads, getTrack, sc, SCError, DATA, UA} = ctx;
+  const {H, net, shell, getSettings, downloadDir, downloads, pushDownloads, getTrack, sc, SCError, UA} = ctx;
   const BROWSER = {'User-Agent': UA, Accept: '*/*'};
 
   async function get(url, {headers = {}, timeout = 30000, as = 'buf'} = {}) {
@@ -192,98 +192,32 @@ module.exports = function install(ctx) {
   H.saveTrack = (t) => { if (!t || !t.id) throw new SCError('Нет трека.'); const d = job(t, 'audio'); runAudio(d, t); return d; };
   H.saveCover = (t) => { if (!t || !t.id) throw new SCError('Нет трека.'); const d = job(t, 'cover'); runCover(d, t); return d; };
 
-  /* ---------- тексты песен ---------- */
-  const LYR = path.join(DATA, 'lyrics');
-  const LRC_UA = {'User-Agent': 'Sonora/1.0 (desktop music player)'};
   const fold = value => String(value || '').replace(/[^\u0400-\u04ff]+/gu, part => part.normalize('NFKD').replace(/\p{M}/gu,''));
-  const candidates = track => ctx.native('lyricsCandidates',track);
-  const pick = (items, choices, duration, indexOnly = false) => ctx.native('pickLyrics',{
-    items:(items || []).map(r => ({
-      ...r,
-      matchTitle:fold(indexOnly ? r.title : r.trackName),
-      matchArtist:fold(indexOnly ? r.artist_names || r.primary_artist?.name : r.artistName)
-    })),
-    candidates:choices.map(c => ({a:fold(c.a),t:fold(c.t)})),
-    duration,indexOnly
-  });
-
-  // Учёт ошибок: «нет интернета» говорим, только если НИ ОДИН сервис не ответил вообще.
-  // Ответ с кодом ошибки (403, 404, 500…) — это не проблема интернета, а «не нашлось / сервис закрыт».
-  function probe() { return {answered: false, netErr: null}; }
-  async function safeGet(pr, url, opts, tries = 2) {
-    for (let k = 0; k < tries; k++) {
-      try { const r = await get(url, opts); pr.answered = true; return r; }
-      catch (e) {
-        if (e.status) { pr.answered = true; return null; }
-        pr.netErr = e;
-      }
-    }
-    return null;
-  }
-
-  async function lrclib(t, q, pr) {
-    const dur = Math.round((t.duration || 0) / 1000), base = 'https://lrclib.net/api/';
-    const json = u => safeGet(pr, base + u, {as: 'json', headers: LRC_UA, timeout: 20000});
-    if (q) return pick(await json('search?q=' + encodeURIComponent(q)), [], dur);
-    let plain = null;
-    for (const c of await candidates(t)) {
-      const lists = await Promise.all([
-        json(`search?track_name=${encodeURIComponent(c.t)}&artist_name=${encodeURIComponent(c.query)}`),
-        json('search?q=' + encodeURIComponent(c.query + ' ' + c.t)),
-      ]);
-      const r = await pick(lists.flatMap(x => x || []),[c],dur);
-      if (r && r.synced.length) return r;
-      if (r && !plain) plain = r;
-    }
-    return plain;
-  }
-
-  // Genius отдаёт текст без таймингов — показываем его обычным текстом
-  function divBlock(html, start) {
-    const re = /<div\b|<\/div>/gi; re.lastIndex = start; let depth = 0, m;
-    while ((m = re.exec(html))) { depth += m[0][1] === '/' ? -1 : 1; if (!depth) return [start, re.lastIndex]; }
-    return [start, html.length];
-  }
-  const ENT = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' '};
-  const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e.toLowerCase()] ?? m);
-  function geniusText(html) {
-    const parts = [];
-    let i = 0;
-    while ((i = html.indexOf('data-lyrics-container="true"', i)) >= 0) {
-      const s = html.lastIndexOf('<div', i), [a, b] = divBlock(html, s);
-      let inner = html.slice(html.indexOf('>', i) + 1, b - 6);
-      for (let k; (k = inner.search(/<div[^>]*data-exclude-from-selection/i)) >= 0;) { const [x, y] = divBlock(inner, k); inner = inner.slice(0, x) + inner.slice(y); }
-      parts.push(inner); i = b;
-    }
-    return decode(parts.join('\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/\n{3,}/g, '\n\n').trim();
-  }
-  const GENIUS_H = {Accept: 'application/json, text/plain, */*', Referer: 'https://genius.com/', 'Accept-Language': 'en-US,en;q=0.9,ru;q=0.8'};
-  async function genius(t, q, pr) {
-    const cands = await candidates(t), c = cands[0];
-    if (!q && !c) return null;
-    const r = await safeGet(pr, 'https://genius.com/api/search/multi?per_page=5&q=' + encodeURIComponent(q || `${c.query} ${c.t}`), {as: 'json', headers: GENIUS_H, timeout: 15000}, 1);
-    if (!r) return null;
-    const hits = ((((r.response || {}).sections || []).find(s => s.type === 'song') || {}).hits || []).map(h => h.result).filter(Boolean);
-    const index = q ? 0 : await pick(hits,cands,0,true);
-    const song = index === null ? null : hits[index];
-    if (!song || !song.url) return null;
-    const html = await safeGet(pr, song.url, {as: 'text', headers: {Referer: 'https://genius.com/'}, timeout: 20000}, 1);
-    const text = html ? geniusText(html) : '';
-    return text ? {source: 'Genius', synced: [], plain: text, title: song.title, artist: song.artist_names || '', url: song.url} : null;
-  }
-
-  const has = r => r && ((r.synced && r.synced.length) || r.plain);
-  H.lyrics = async ({track: t, q} = {}) => {
-    if (!t) return null;
-    const key = path.join(LYR, crypto.createHash('sha1').update(q ? 'v2q:' + q + '|' + Math.round((t.duration || 0) / 1000) : `v2|${t.artist}|${t.title}|${Math.round((t.duration || 0) / 1000)}`).digest('hex') + '.json');
-    try { const c = JSON.parse(fs.readFileSync(key, 'utf8')); if (has(c)) return c; } catch (e) { /* нет в кэше */ }
-    const pr = probe();
-    let res = null;
-    for (const src of [lrclib, genius]) {
-      try { const r = await src(t, q, pr); if (has(r)) { res = r; break; } } catch (e) { /* следующий источник */ }
-    }
-    if (res) { try { fs.mkdirSync(LYR, {recursive: true}); fs.writeFileSync(key, JSON.stringify(res)); } catch (e) { /* кэш необязателен */ } return res; }
-    if (!pr.answered && pr.netErr) throw new SCError('Сервисы текстов не отвечают — проверь интернет или VPN и попробуй ещё раз.');
-    return null; // сервисы ответили, но текста нет — покажем поиск вручную
+  H.lyrics = async arg => {
+    try { return await ctx.native('provider',{name:'lyrics',arg}); }
+    catch(e) { throw new SCError(e.message); }
+  };
+  // Electron supplies ICU normalization and the session's network transport.
+  return async (op,args) => {
+    if (op==='normalize') return args.map(c=>({a:fold(c.a),t:fold(c.t)}));
+    const {source,urls}=args;
+    const options=source==='lrclib'
+      ? {as:'json',headers:{'User-Agent':'Sonora/1.0 (desktop music player)'},timeout:20000}
+      : source==='index'
+      ? {as:'json',headers:{Accept:'application/json, text/plain, */*',Referer:'https://genius.com/','Accept-Language':'en-US,en;q=0.9,ru;q=0.8'},timeout:15000}
+      : {as:'text',headers:{Referer:'https://genius.com/'},timeout:20000};
+    return Promise.all(urls.map(async url=>{
+      try {
+        const r=await get(url,options);
+        if (source==='page') return {answered:true,value:r};
+        const index=source==='index';
+        const rows=index ? (r?.response?.sections?.find(s=>s.type==='song')?.hits || []).map(h=>h.result) : r;
+        const value=(Array.isArray(rows) ? rows : []).filter(Boolean).map(row=>({
+          ...row,matchTitle:fold(index ? row.title : row.trackName),
+          matchArtist:fold(index ? row.artist_names || row.primary_artist?.name : row.artistName)
+        }));
+        return {answered:true,value};
+      } catch(e) {return {answered:!!e.status};}
+    }));
   };
 };

@@ -94,6 +94,7 @@ async function getTrack(id) {
   return t;
 }
 async function transport(op,args) {
+  if (op === 'catalog' || op === 'normalize') return catalog(op,args);
   if (op === 'track') return getTrack(args);
   const [route,params] = args;
   if (op === 'sc') {
@@ -552,7 +553,7 @@ H.vkStream = async (vkId) => {
 };
 
 // скачивание любых треков в MP3, обложки и тексты песен
-require('./extras')({native:(op,data) => core.call(op,data), H, net, shell, getSettings: () => settings, downloadDir, downloads, pushDownloads, getTrack, sc, SCError, DATA, UA});
+const catalog = require('./extras')({native:(op,data) => core.call(op,data), H, net, shell, getSettings: () => settings, downloadDir, downloads, pushDownloads, getTrack, sc, SCError, UA});
 
 let win = null, tray = null, quitting = false, mini = false, normalBounds = null;
 let playerState = {title: '', artist: '', playing: false};

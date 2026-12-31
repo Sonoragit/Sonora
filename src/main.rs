@@ -40,20 +40,34 @@ fn read(path: &Path) -> Result<V> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 fn save(path: &Path, data: &V) -> Result<()> {
-    let tmp = path.with_extension("json.tmp");
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    let tmp = path.with_file_name(format!(
+        ".sonora-{}-{}-{}.json.tmp",
+        std::process::id(),
+        now(),
+        SERIAL.fetch_add(1, Ordering::Relaxed)
+    ));
     let mut opts = fs::OpenOptions::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let mut file = io::BufWriter::new(opts.create(true).write(true).truncate(true).open(&tmp)?);
-    serde_json::to_writer(&mut file, data)?;
-    file.flush()?;
-    file.get_ref().sync_all()?;
-    drop(file);
-    fs::rename(tmp, path)?;
-    Ok(())
+    let file = opts.create_new(true).write(true).open(&tmp)?;
+    let written = (|| -> Result<()> {
+        let mut file = io::BufWriter::new(file);
+        serde_json::to_writer(&mut file, data)?;
+        file.flush()?;
+        file.get_ref().sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
 }
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
@@ -95,7 +109,7 @@ fn main() -> Result<()> {
                 continue;
             }
         };
-        if server.is_none() && providers.dispatch(&mut req)? {
+        if server.is_none() && providers.dispatch(&dir, &mut req)? {
             continue;
         }
         let id = req["id"].take();

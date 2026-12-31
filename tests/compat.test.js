@@ -316,3 +316,44 @@ test('rendered playlists, queue, library and latest view win during concurrent u
     assert.deepEqual(errors,[]);
   } finally {await core.close();}
 });
+
+test('catalog matching, v2 cache, fallback and network failure',async t=>{
+  const dir=temp(t), H={};
+  const track={title:'Démo',artist:'Example',duration:60000};
+  let mode='cached', calls=0;
+  const net={fetch:async url=>{
+    calls++;
+    if (mode==='offline') throw Error('offline');
+    if (mode==='missing') return {ok:false,status:404};
+    if (url.includes('lrclib')) return {ok:true,json:async()=>mode==='timed' ? [
+      {trackName:'Demo',artistName:'Example',duration:61,syncedLyrics:'[00:00.120]A'}
+    ] : []};
+    if(url.includes('api/search'))return {ok:true,json:async()=>({
+      response:{sections:[{type:'song',hits:[{result:{artist_names:'Example',title:'Demo',url:'https://genius.com/example'}}]}]}
+    })};
+    return {ok:true,text:async()=>'<div data-lyrics-container="true">B<div data-exclude-from-selection>C</div></div>'};
+  }};
+  const catalog=require('../extras')({H,net,native:(...args)=>core.call(...args),SCError:Error});
+  const core=native('desktop',dir,undefined,catalog);
+  try {
+    const folder=join(dir,'lyrics');
+    fs.mkdirSync(folder,{recursive:true});
+    const key=crypto.createHash('sha1').update('v2|Example|Démo|60').digest('hex');
+    fs.writeFileSync(join(folder,key+'.json'),JSON.stringify({plain:'X'}));
+    assert.equal((await H.lyrics({track})).plain,'X');
+    assert.equal(calls,0);
+    fs.unlinkSync(join(folder,key+'.json'));
+    mode='timed';
+    const [a,b]=await Promise.all([H.lyrics({track}),H.lyrics({track})]);
+    assert.deepEqual(a,b);
+    assert.equal(a.synced[0].t,120);
+    assert.deepEqual(JSON.parse(fs.readFileSync(join(folder,key+'.json'))),a);
+    mode='plain';
+    assert.equal((await H.lyrics({track,q:'example'})).plain,'B');
+    mode='missing';
+    assert.equal(await H.lyrics({track,q:'other'}),null);
+    mode='offline';
+    await assert.rejects(H.lyrics({track,q:'unknown'}),/не отвечают/);
+    assert.ok(fs.readdirSync(folder).every(p=>p.endsWith('.json')));
+  } finally {await core.close();}
+});
