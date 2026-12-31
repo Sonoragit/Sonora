@@ -281,3 +281,38 @@ test('interrupted export never publishes a partial file',async t=>{
   await assert.rejects(native.exportFile(folder,{...options,ext:'../../test'},[Buffer.alloc(512)]));
   assert.deepEqual(fs.readdirSync(folder),[]);
 });
+
+test('rendered playlists, queue, library and latest view win during concurrent updates',async t=>{
+  const dir=temp(t),core=native('desktop',dir);
+  const src=fs.readFileSync(join(__dirname,'../renderer/app.js'),'utf8');
+  const code=src.slice(src.indexOf('const ICON ='),src.indexOf('/* ---------- утилиты'))+
+    src.slice(src.indexOf('function viewMarkup('),src.indexOf('function trackView('));
+  const commits=[],errors=[];
+  const ui=Function('api','toast',code+';return {view,replaceView}')(core.call,msg=>errors.push(msg));
+  const tracks=[{title:'<b>A</b>',id:1,artist:'x',source:'local',duration:60100},
+    {title:'B',artist:'y',id:2,source:'vk',duration:1000,downloadable:true}];
+  const box={};
+  try {
+    const payload={tracks,liked:[2],key:'lib',meta:{id:'local',kind:'local',title:'<Test>'}};
+    await ui.view(box,{view:'playlist',...payload});
+    assert.match(box.innerHTML,/&lt;Test&gt;/);
+    assert.match(box.innerHTML,/&lt;b&gt;A&lt;\/b&gt;/);
+    assert.match(box.innerHTML,/data-pl="rename"/);
+    assert.match(box.innerHTML,/Скачать доступные \(1\)/);
+    assert.match(box.innerHTML,/1:01/);
+    assert.doesNotMatch(box.innerHTML,/<!--i:|\{\}/);
+    const show=(view,idx=1)=>ui.view(box,{view,...payload,idx},()=>commits.push(view));
+    await Promise.all([show('playlist'),show('list'),show('queue')]);
+    assert.deepEqual(commits,['queue']);
+    assert.match(box.innerHTML,/qrow played/);
+    assert.match(box.innerHTML,/qrow playing/);
+    assert.match(box.innerHTML,/icon on/);
+    const stale=show('list');
+    ui.replaceView(box,'empty');
+    assert.equal(await stale,false);
+    assert.equal(box.innerHTML,'empty');
+    await ui.view(box,{view:'library',cards:[{title:'Избранное',liked:true,count:23,id:'liked'}]});
+    assert.match(box.innerHTML,/23 трека/);
+    assert.deepEqual(errors,[]);
+  } finally {await core.close();}
+});

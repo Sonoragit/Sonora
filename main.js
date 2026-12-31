@@ -146,6 +146,7 @@ for (const name of ['search','resolve','likes','stream','vkMy','vkPlaylists','vk
 H.parseList = text => core.call('parseList',text);
 H.queue = data => core.call('queue',data);
 H.settingsHtml = data => core.call('settingsHtml',data);
+H.render = data => core.call('render',data);
 H.waveform = async (url) => {
   if (!/^https:\/\/waves?\.sndcdn\.com\//.test(url || '')) return [];
   if (url.endsWith('.png')) url = url.slice(0, -4) + '.json';

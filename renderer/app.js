@@ -47,7 +47,6 @@ const ICON = {
 /* ---------- утилиты ---------- */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const fmt = ms => { const s = Math.max(0, Math.floor((ms || 0) / 1000)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
-const num = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1).replace('.0', '') + 'K' : String(n || 0);
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return n + ' ' + (m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c); };
 const isSC = s => /^https?:\/\/(www\.|m\.|on\.)?soundcloud\.(com|app)/i.test(String(s).trim());
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -75,12 +74,12 @@ window.sd.on('win-state', s => { $('#tbMax').innerHTML = s.maximized
 window.sd.on('mini', on => { document.body.classList.toggle('mini-mode', on); syncProgress(); });
 
 /* ---------- навигация ---------- */
-function show(view) {
+function show(view,playlist) {
   S.view = view;
   document.body.classList.toggle('view-now', view === 'now');
   $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
   $$('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + view));
-  if (view === 'library') renderLibrary();
+  if (view === 'library') { if (playlist) playlistPage(playlist,'lib'); else renderLibrary(); }
   if (view === 'downloads') renderDownloads();
   if (view === 'settings') renderSettings();
   if (view === 'files') renderFiles();
@@ -98,33 +97,57 @@ $('#sideCollapse').onclick = () => setSetting('sidebarCollapsed', !S.set.sidebar
 /* ---------- строки треков ---------- */
 const liked = id => S.lib.liked.some(t => t.id === id);
 const curId = () => S.queue[S.idx]?.id;
-const srcTag = t => t.source === 'local' ? '<span class="tag src">ФАЙЛ</span>' : t.source === 'vk' ? '<span class="tag src vk">VK</span>' : '';
-function statsOf(t) {
-  if (t.source === 'local') return esc([t.album, t.year].filter(Boolean).join(' · ') || (t.path || '').split(/[\\/]/).slice(-2, -1)[0] || '');
-  if (t.source === 'vk') return esc(t.album || 'ВКонтакте');
-  return `▶ ${num(t.plays)} · ♥ ${num(t.likes)}`;
+// One template per list. Rust escapes fields, the renderer owns the SVGs.
+function viewMarkup({before='',after='',template,rows}) {
+  const icons = text => text.replace(/<!--i:(\w+)-->/g,(_,name)=>ICON[name] || '');
+  if (!rows?.length) return icons(before+after);
+  const parts = icons(template).split('{}');
+  const html = [icons(before)];
+  for (const fields of rows) {
+    html.push(parts[0]);
+    for (let i=0; i<fields.length; i++) {
+      const v=fields[i];
+      html.push(typeof v==='string' && v.includes('<!--i:') ? icons(v) : v, parts[i+1]);
+    }
+  }
+  html.push(icons(after));
+  return html.join('');
 }
-function row(t, i, key) {
-  const dl = t.downloadable;
-  return `<div class="track${curId() === t.id ? ' playing' : ''}" data-key="${key}" data-i="${i}" data-id="${esc(t.id)}"${i < 24 ? ` style="animation-delay:${i * 18}ms"` : ' style="animation:none"'}>
-    <div class="n"><span>${i + 1}</span><button data-act="play" title="Играть">${ICON.play}</button></div>
-    <img class="cover" loading="lazy" src="${esc(t.artwork)}" alt="">
-    <div class="info"><b>${esc(t.title)}${srcTag(t)}${t.snippet ? '<span class="tag">ПРЕВЬЮ</span>' : ''}${dl ? '<span class="tag free">FREE DL</span>' : ''}</b>
-      <span>${t.artistUrl ? `<a href="${esc(t.artistUrl)}" target="_blank">${esc(t.artist)}</a>` : esc(t.artist)}${t.genre ? ' · ' + esc(t.genre) : ''}</span></div>
-    <div class="stats">${statsOf(t)}</div>
-    <div style="display:flex;align-items:center;gap:8px">
-      <div class="acts">
-        <button class="icon${liked(t.id) ? ' on' : ''}" data-act="like" title="В избранное">${ICON.heart}</button>
-        <button class="icon" data-act="queue" title="В очередь">${ICON.queue}</button>
-        ${t.source === 'local' ? `<button class="icon" data-act="reveal" title="Показать в папке">${ICON.folder}</button>` : `<button class="icon" data-act="dl" title="Скачать">${ICON.down}</button>`}
-        <button class="icon" data-act="menu" title="Ещё"><svg viewBox="0 0 24 24" class="fill"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>
-      </div>
-      ${curId() === t.id ? '<span class="dur"><span class="eqbars"><i></i><i></i><i></i></span></span>' : `<span class="dur">${fmt(t.duration)}</span>`}
-    </div></div>`;
+const revisions = new WeakMap(), pendingViews = new WeakMap();
+function replaceView(box,html) {
+  revisions.delete(box); pendingViews.delete(box);
+  box.innerHTML=html;
 }
-function list(key, tracks, meta) {
-  S.lists[key] = tracks; if (meta) S.meta[key] = meta;
-  return `<div class="list" data-list="${key}">${tracks.map((t, i) => row(t, i, key)).join('')}</div>`;
+async function view(box,request,commit,suffix='') {
+  const ticket = {};
+  revisions.set(box,ticket);
+  try {
+    const prior=pendingViews.get(box);
+    if (prior) await prior.catch(()=>{});
+    if (revisions.get(box)!==ticket) return false;
+    const task=api('render',request);
+    pendingViews.set(box,task);
+    const reply=await task;
+    if (revisions.get(box)!==ticket) return false;
+    box.innerHTML=viewMarkup(reply)+suffix;
+    if (commit) commit();
+    return true;
+  } catch(e) {
+    if (revisions.get(box)===ticket) toast(e.message,true);
+    return false;
+  } finally {
+    if (revisions.get(box)===ticket) pendingViews.delete(box);
+  }
+}
+function trackView(box,key,tracks,meta,playlist=false,suffix='') {
+  const current=curId(), liked=S.lib.liked.map(t=>t.id);
+  const saved=playlist && S.lib.playlists.some(x=>String(x.id)===String(meta.id));
+  return view(box,{view:playlist?'playlist':'list',key,tracks,meta,current,liked,saved},()=>{
+    S.lists[key]=tracks;
+    S.meta[key]=meta;
+    if (current!==curId()) markPlaying();
+    if (liked.length!==S.lib.liked.length) refreshLists();
+  },suffix);
 }
 function markPlaying() {
   const id = curId();
@@ -556,26 +579,28 @@ function renderRecent() {
   $('#recent').innerHTML = r.map(q => `<button data-recent="${esc(q)}">${esc(q)}</button>`).join('');
 }
 $('#recent').onclick = e => { const b = e.target.closest('[data-recent]'); if (b) { $('#q').value = b.dataset.recent; search(b.dataset.recent); } };
+let searchRevision=0;
 async function search(q, more) {
+  const revision=++searchRevision;
   S.q = q; S.offset = more ? S.offset + 30 : 0;
   if (!more) { const r = JSON.parse(localStorage.recent || '[]').filter(x => x !== q); r.unshift(q); localStorage.recent = JSON.stringify(r.slice(0, 8)); renderRecent(); }
   const box = $('#results');
-  if (!more) box.innerHTML = skeleton(7);
+  if (!more) replaceView(box,skeleton(7));
   $('#more').classList.add('hidden');
   try {
     const res = await api('search', {type: S.type, q, offset: S.offset});
+    if (revision!==searchRevision) return;
     if (S.type === 'tracks') {
       const all = (more ? S.lists.search : []).concat(res.items);
-      box.innerHTML = all.length ? list('search', all, {title: 'Поиск: ' + q, kind: 'search'}) : empty('Ничего не нашлось. Попробуй другой запрос.');
+      if (all.length) await trackView(box,'search',all,{title:'Поиск: '+q,kind:'search'});
+      else replaceView(box, empty('Ничего не нашлось. Попробуй другой запрос.'));
     } else {
-      const all = (more ? S.lists.searchP || [] : []).concat(res.items); S.lists.searchP = all;
-      const users = S.type === 'users';
-      box.innerHTML = all.length ? `<div class="grid">${all.map((p, i) => `<button class="pcard${users ? ' round' : ''}" data-url="${esc(p.url)}" style="animation-delay:${Math.min(i, 20) * 22}ms">
-        ${p.artwork ? `<img loading="lazy" src="${esc(p.artwork)}" alt="">` : `<div class="ph">${users ? ICON.user : ICON.note}</div>`}
-        <b>${esc(p.title)}</b><span>${users ? `${num(p.followers)} подписчиков · ${plural(p.count, 'трек', 'трека', 'треков')}` : `${esc(p.author)} · ${plural(p.count, 'трек', 'трека', 'треков')}`}</span></button>`).join('')}</div>` : empty('Ничего не нашлось.');
+      const cards = (more ? S.lists.searchP || [] : []).concat(res.items);
+      if (cards.length) await view(box,{view:'cards',users:S.type==='users',cards},()=>{S.lists.searchP=cards;});
+      else replaceView(box, empty('Ничего не нашлось.'));
     }
-    $('#more').classList.toggle('hidden', !res.more);
-  } catch (err) { box.innerHTML = empty(err.message); }
+    if (revision===searchRevision) $('#more').classList.toggle('hidden', !res.more);
+  } catch (err) { if(revision===searchRevision) replaceView(box,empty(err.message)); }
 }
 $('#more').onclick = () => search(S.q, true);
 document.addEventListener('click', e => { const c = e.target.closest('.pcard[data-url]'); if (c) openUrl(c.dataset.url); });
@@ -586,35 +611,14 @@ $('#importForm').onsubmit = e => { e.preventDefault(); const u = $('#importUrl')
 const isLikes = u => /soundcloud\.com\/[^/?#]+\/likes/i.test(String(u));
 async function importUrl(url) {
   if (isLikes(url) && importTabNow !== 'likes') { $('#likesUrl').value = url; importTab('likes'); return importLikes(url); }
-  const box = $('#importResult'); box.innerHTML = skeleton(8);
-  try { const res = await api('resolve', url); box.innerHTML = playlistPage(res, 'import'); }
+  const box = $('#importResult'); replaceView(box,skeleton(8));
+  try { const res = await api('resolve', url); await playlistPage(res, 'import'); }
   catch (err) { box.innerHTML = empty(err.message); }
 }
-function playlistPage(p, key) {
+function playlistPage(p, key, suffix) {
   const meta = {id: p.id, kind: p.kind, title: p.title, author: p.author, artwork: p.artwork, url: p.url, vk: p.vk, liked: p.liked, likes: p.likes, key};
-  S.meta[key] = meta;
-  const saved = S.lib.playlists.some(x => String(x.id) === String(p.id));
-  const total = p.tracks.reduce((a, t) => a + (t.duration || 0), 0);
-  const free = p.tracks.filter(t => t.downloadable).length;
-  const label = p.kind === 'track' ? 'ТРЕК' : p.liked ? 'ИЗБРАННОЕ' : p.kind === 'local' ? 'МОЙ ПЛЕЙЛИСТ' : p.kind === 'vk' ? 'ВКОНТАКТЕ' : p.likes ? 'ЛАЙКИ SOUNDCLOUD' : 'ПЛЕЙЛИСТ';
-  const art = p.artwork || p.tracks[0]?.artwork || '';
-  return `<div class="phead"><div class="bg" style="background-image:url('${esc(art)}')"></div>
-    ${art ? `<img src="${esc(art)}" alt="">` : `<div class="ph">${p.liked ? ICON.heart : ICON.list}</div>`}
-    <div style="min-width:0"><small>${label}</small><h1>${esc(p.title)}</h1>
-      <div class="muted">${p.author ? esc(p.author) + ' · ' : ''}${plural(p.tracks.length, 'трек', 'трека', 'треков')} · ${fmt(total)}${p.likes ? ' · последние лайки, новые сверху' : ''}</div>
-      <div class="btns">
-        <button class="big-play" data-pl="play" data-key="${key}" title="Слушать">${ICON.play}</button>
-        <button class="ghost" data-pl="shuffle" data-key="${key}">Перемешать</button>
-        <button class="ghost" data-pl="queue" data-key="${key}">В очередь</button>
-        ${p.kind === 'playlist' && !p.liked ? `<button class="ghost" data-pl="save" data-key="${key}">${saved ? 'Удалить из библиотеки' : '+ В библиотеку'}</button>` : ''}
-        ${saved && key === 'lib' ? `<button class="ghost" data-pl="refresh" data-key="${key}">Обновить</button>` : ''}
-        ${p.kind === 'local' ? `<button class="ghost" data-pl="rename" data-key="${key}">Переименовать</button><button class="ghost danger" data-pl="delete" data-key="${key}">Удалить</button>` : ''}
-        ${p.likes && p.tracks.length ? `<button class="ghost" data-pl="tolocal" data-key="${key}">+ Сохранить как мой плейлист</button>` : ''}
-        ${p.kind === 'vk' && p.tracks.length ? `<button class="ghost" data-pl="tolocal" data-key="${key}">+ Сохранить как мой плейлист</button><button class="ghost" data-pl="tosc" data-key="${key}" title="Найти эти треки на SoundCloud">Найти на SoundCloud</button>` : ''}
-        ${free ? `<button class="ghost" data-pl="dlall" data-key="${key}">Скачать доступные (${free})</button>` : ''}
-      </div></div></div>
-      ${p.tracks.length > 12 ? `<div class="filter-row"><input class="field" data-filter="${key}" placeholder="Фильтр по названию или артисту"></div>` : ''}
-      <div data-holder="${key}">${p.tracks.length ? list(key, p.tracks) : empty(p.kind === 'local' ? 'Добавляй треки кнопкой «+» на обложке или через меню трека.' : 'Тут пока пусто.')}</div>`;
+  const box=key==='lib' ? $('#libraryBody') : $('#importResult');
+  return trackView(box,key,p.tracks,meta,true,suffix);
 }
 document.addEventListener('input', e => {
   const f = e.target.dataset?.filter; if (!f) return;
@@ -663,11 +667,13 @@ async function loadLib() { try { S.lib = await api('getLibrary'); } catch (e) { 
 let libT;
 function saveLib() { clearTimeout(libT); libT = setTimeout(() => api('saveLibrary', S.lib).catch(e => toast(e.message, true)), 200); renderSide(); }
 function likedMeta() { return {id: 'liked', kind: 'playlist', liked: true, title: 'Избранное', author: '', artwork: S.lib.liked[0]?.artwork || '', tracks: S.lib.liked}; }
+function libraryCards() {
+  const card = (p,kind) => ({id:p.id,title:p.title,author:p.author,artwork:p.artwork,
+    first:p.tracks?.[0]?.artwork,count:p.tracks?.length || 0,liked:p.liked,kind});
+  return [card(likedMeta(),'playlist'),...S.lib.local.map(p=>card(p,'local')),...S.lib.playlists.map(p=>card(p,p.kind))];
+}
 function renderSide() {
-  const it = (id, title, sub, art, icon) => `<button data-open="${esc(id)}" title="${esc(title)}">${art ? `<img src="${esc(art)}" alt="">` : `<div class="ph">${icon || ICON.list}</div>`}<span>${esc(title)}<small>${esc(sub)}</small></span></button>`;
-  $('#sidePlaylists').innerHTML = it('liked', 'Избранное', plural(S.lib.liked.length, 'трек', 'трека', 'треков'), '', ICON.heart)
-    + S.lib.local.map(p => it(p.id, p.title, 'Мой · ' + plural(p.tracks.length, 'трек', 'трека', 'треков'), p.tracks[0]?.artwork)).join('')
-    + S.lib.playlists.map(p => it(p.id, p.title, p.author || 'SoundCloud', p.artwork)).join('');
+  return view($('#sidePlaylists'),{view:'side',cards:libraryCards()});
 }
 function findPlaylist(id) {
   if (id === 'liked') return likedMeta();
@@ -676,17 +682,14 @@ function findPlaylist(id) {
 }
 function openLib(id) {
   const p = findPlaylist(id); if (!p) return;
-  show('library'); $('#libraryBody').innerHTML = playlistPage(p, 'lib');
+  show('library',p);
   $$('.side-list button').forEach(b => b.classList.toggle('on', b.dataset.open === id));
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openLib(b.dataset.open); });
 function renderLibrary() {
-  const cards = [likedMeta(), ...S.lib.local.map(p => ({...p, kind: 'local'})), ...S.lib.playlists];
-  $('#libraryBody').innerHTML = `<div class="head-row"><h1>Библиотека</h1><div class="sp"></div><button class="ghost" id="libNew">+ Новый плейлист</button></div>
-    <p class="muted" style="margin-bottom:20px">Свои плейлисты, сохранённые с SoundCloud и избранное. Всё хранится на этом компьютере.</p>
-    <div class="grid">${cards.map((p, i) => { const art = p.artwork || p.tracks[0]?.artwork; return `<button class="pcard" data-open="${esc(p.id)}" style="animation-delay:${i * 22}ms">
-      ${art ? `<img src="${esc(art)}" alt="">` : `<div class="ph">${p.liked ? ICON.heart : ICON.list}</div>`}<b>${esc(p.title)}</b><span>${p.kind === 'local' ? 'Мой плейлист · ' : ''}${plural(p.tracks.length, 'трек', 'трека', 'треков')}</span></button>`; }).join('')}</div>`;
-  $('#libNew').onclick = () => newPlaylist();
+  return view($('#libraryBody'),{view:'library',cards:libraryCards()},()=>{
+    $('#libNew').onclick = () => newPlaylist();
+  });
 }
 async function newPlaylist(withTracks) {
   const name = await ask('Новый плейлист', 'Мой плейлист ' + (S.lib.local.length + 1), 'Создать');
@@ -716,7 +719,7 @@ function toggleLike(t) {
   else { S.lib.liked.unshift(t); toast('Добавлено в избранное ♥'); }
   saveLib(); syncLike();
 }
-function refreshLists() { $$('.track[data-key]').forEach(r => { const t = S.lists[r.dataset.key]?.[+r.dataset.i]; const b = r.querySelector('[data-act=like]'); if (t && b) b.classList.toggle('on', liked(t.id)); }); }
+function refreshLists() { const ids=new Set(S.lib.liked.map(t=>t.id)); $$('.track[data-key]').forEach(r => { const t = S.lists[r.dataset.key]?.[+r.dataset.i]; const b = r.querySelector('[data-act=like]'); if (t && b) b.classList.toggle('on', ids.has(t.id)); }); }
 
 /* ---------- очередь ---------- */
 // Rust returns an edit in terms of array positions. Reuse actual track
@@ -789,20 +792,18 @@ $('#qShuffleNow').onclick = () => queueAction('reshuffle');
 
 function renderQueue() {
   if (S.view !== 'now') return;
-  S.lists.queue = S.queue; S.meta.queue = {kind: 'queue'};
+  S.meta.queue = {kind: 'queue'};
   const left = S.queue.slice(S.idx + 1).reduce((a, t) => a + (t.duration || 0), 0);
   $('#qInfo').textContent = S.queue.length ? `${plural(S.queue.length, 'трек', 'трека', 'треков')} · осталось ${fmt(left + Math.max(0, (S.cur?.duration || 0) - audio.currentTime * 1000))}` : '';
-  const likedIds = new Set(S.lib.liked.map(t=>t.id));
-  $('#npQueue').innerHTML = S.queue.length ? S.queue.map((t, i) => `<div class="track qrow${i === S.idx ? ' playing' : ''}${i < S.idx ? ' played' : ''}" draggable="true" data-key="queue" data-i="${i}" data-id="${esc(t.id)}">
-    <img class="cover" loading="lazy" src="${esc(t.artwork)}" alt="">
-    <div class="info"><b>${esc(t.title)}${srcTag(t)}</b><span>${esc(t.artist)}</span></div>
-    <div class="acts"><button class="icon${likedIds.has(t.id) ? ' on' : ''}" data-act="like" title="В избранное">${ICON.heart}</button>
-      <button class="icon" data-act="menu" title="Ещё"><svg viewBox="0 0 24 24" class="fill"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>
-      <button class="icon" data-act="rmq" title="Убрать из очереди">${ICON.x}</button></div>
-    <span class="dur">${i === S.idx ? '<span class="eqbars"><i></i><i></i><i></i></span>' : fmt(t.duration)}</span></div>`).join('')
-    : empty('Очередь пуста. Найди трек во вкладке «Поиск» или открой плейлист из библиотеки.');
-  const cur = $('#npQueue .track.playing');
-  if (cur && !renderQueue.scrolled) { renderQueue.scrolled = true; cur.scrollIntoView({block: 'nearest'}); }
+  const box=$('#npQueue');
+  if (!S.queue.length) return replaceView(box,empty('Очередь пуста. Найди трек во вкладке «Поиск» или открой плейлист из библиотеки.'));
+  const tracks=S.queue, idx=S.idx, liked=S.lib.liked.map(t=>t.id);
+  return view(box,{view:'queue',tracks,idx,liked},()=>{
+    S.lists.queue=tracks;
+    if (liked.length!==S.lib.liked.length) refreshLists();
+    const cur = $('#npQueue .track.playing');
+    if (cur && !renderQueue.scrolled) { renderQueue.scrolled = true; cur.scrollIntoView({block: 'nearest'}); }
+  });
 }
 // перетаскивание треков в очереди
 let dragI = -1;
@@ -1182,13 +1183,9 @@ function syncDl() {
 }
 async function renderDownloads() { try { S.dl = await api('downloads'); } catch (e) { /* пусто */ } syncDl(); drawDownloads(); }
 function drawDownloads() {
-  $('#dlList').innerHTML = S.dl.length ? S.dl.map(d => {
-    const pct = d.state === 'done' ? 100 : d.total ? d.done / d.total * 100 : 6;
-    const st = d.state === 'done' ? `Готово · ${esc(d.file)}${d.note ? ' · ' + esc(d.note) : ''} · <button data-show="${esc(d.path)}">Показать в папке</button>` : d.state === 'error' ? esc(d.error)
-      : d.unit === 'seg' ? `Собираю из частей: ${d.done} / ${d.total}` : d.total ? `${(d.done / 1048576).toFixed(1)} / ${(d.total / 1048576).toFixed(1)} МБ` : 'Подготовка…';
-    return `<div class="dl ${d.state}"><b>${esc(d.title)}</b><span class="st">${Math.round(pct)}%</span>
-      <div class="bar"><i style="width:${pct}%"></i></div><span class="st">${st}</span></div>`;
-  }).join('') : empty('Тут появятся скачанные треки.', ICON.down);
+  const box=$('#dlList');
+  if (!S.dl.length) return replaceView(box,empty('Тут появятся скачанные треки.', ICON.down));
+  return view(box,{view:'downloads',jobs:S.dl});
 }
 $('#dlList').onclick = e => { const b = e.target.closest('[data-show]'); if (b) api('showFile', b.dataset.show); };
 $('#openFolder').onclick = () => api('openFolder');
@@ -1414,8 +1411,9 @@ function renderFiles() {
   a.sort(by[sort] || by.added);
   const total = S.lib.files.reduce((s, t) => s + (t.duration || 0), 0);
   $('#filesInfo').textContent = S.lib.files.length ? `${plural(S.lib.files.length, 'трек', 'трека', 'треков')} · ${fmt(total)}` : '';
-  $('#filesList').innerHTML = a.length ? list('files', a, filesMeta())
-    : S.lib.files.length ? empty('Ничего не найдено') : empty('Добавь свою музыку: кнопка «Добавить файлы», папка целиком или просто перетащи файлы в окно.', ICON.file);
+  const box=$('#filesList');
+  if (a.length) return trackView(box,'files',a,filesMeta());
+  replaceView(box,S.lib.files.length ? empty('Ничего не найдено') : empty('Добавь свою музыку: кнопка «Добавить файлы», папка целиком или просто перетащи файлы в окно.', ICON.file));
 }
 $('#filesFilter').oninput = renderFiles;
 $('#filesSort').onchange = () => { localStorage.filesSort = $('#filesSort').value; renderFiles(); };
@@ -1527,11 +1525,12 @@ let likesN = 500, likesBusy = false;
 async function importLikes(url) {
   if (likesBusy) return; likesBusy = true;
   const box = $('#importResult'), btn = $('#likesForm button');
+  revisions.delete(box);
   btn.disabled = true; btn.textContent = 'Собираю…';
   box.innerHTML = `<div class="card progress-card"><b>Собираю лайки…</b><span class="muted small">До ${likesN} последних треков. Обычно это занимает несколько секунд</span><div class="pline indet"><i></i></div></div>${skeleton(6)}`;
   try {
     const res = await api('likes', {url, limit: likesN});
-    box.innerHTML = playlistPage(res, 'import');
+    await playlistPage(res, 'import');
     toast(`Готово: ${plural(res.tracks.length, 'трек', 'трека', 'треков')} из лайков`);
   } catch (err) { box.innerHTML = empty(err.message); }
   finally { likesBusy = false; btn.disabled = false; btn.textContent = 'Собрать'; }
@@ -1582,8 +1581,8 @@ $('#importResult').addEventListener('click', e => {
   const p = (S.vkPls || [])[+c.dataset.vkpl]; if (p) vkRun(api('vkPlaylist', {owner_id: p.owner_id, id: p.id, access_key: p.access_key}));
 });
 async function vkRun(promise) {
-  const box = $('#importResult'); box.innerHTML = skeleton(8);
-  try { const res = await promise; box.innerHTML = playlistPage(res, 'import'); }
+  const box = $('#importResult'); replaceView(box,skeleton(8));
+  try { const res = await promise; await playlistPage(res, 'import'); }
   catch (err) {
     box.innerHTML = empty(err.message, ICON.vk);
     try { S.set = await api('getSettings'); } catch (e) { /* ок */ }
@@ -1652,6 +1651,7 @@ $('#listGo').onclick = async () => {
   const job = listJob = {stop: false}, found = new Array(lines.length).fill(null);
   let done = 0, next = 0;
   const box = $('#importResult'), btn = $('#listGo'); btn.textContent = 'Остановить';
+  revisions.delete(box);
   const draw = () => { box.innerHTML = `<div class="card progress-card"><b>Ищу треки на SoundCloud… ${done} из ${lines.length}</b><span class="muted">Найдено: ${found.filter(Boolean).length}</span><div class="pline"><i style="width:${done / lines.length * 100}%"></i></div></div>`; };
   draw();
   const worker = async () => {
@@ -1671,7 +1671,7 @@ $('#listGo').onclick = async () => {
   if (!tracks.length) { box.innerHTML = empty('Ничего не нашлось. Проверь формат: «Исполнитель — Название» в каждой строке.'); return; }
   const pl = {id: 'l' + Date.now().toString(36), title: name, tracks, created: Date.now()};
   S.lib.local.unshift(pl); saveLib();
-  box.innerHTML = playlistPage({...pl, kind: 'local', author: ''}, 'import') + (missed.length ? `<details class="missed card"><summary>Не найдено: ${missed.length}</summary><div>${missed.map(esc).join('<br>')}</div></details>` : '');
+  await playlistPage({...pl, kind: 'local', author: ''}, 'import', missed.length ? `<details class="missed card"><summary>Не найдено: ${missed.length}</summary><div>${missed.map(esc).join('<br>')}</div></details>` : '');
   toast(`Плейлист «${name}»: найдено ${tracks.length} из ${lines.length}${job.stop ? ' (остановлено)' : ''}`);
 };
 

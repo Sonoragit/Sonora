@@ -4,7 +4,7 @@ use super::*;
 use std::sync::LazyLock;
 static SCHEMA: LazyLock<V> =
     LazyLock::new(|| serde_json::from_str(include_str!("controls.json")).unwrap());
-fn escape(t: &str) -> String {
+pub fn escape(t: &str) -> String {
     t.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

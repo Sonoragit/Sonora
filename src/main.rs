@@ -18,6 +18,7 @@ mod queue;
 mod server;
 mod settings;
 mod tags;
+mod views;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn now() -> u64 {
@@ -70,24 +71,15 @@ fn main() -> Result<()> {
     let mut out = io::BufWriter::new(io::stdout());
     let discord = server.is_none().then(discord::Discord::start);
     let providers = providers::Pool::default();
-    // Serialise import jobs, but keep playback commands and network responses
-    // responsive while their directory scans run on a bounded worker pool.
-    let (scan_tx, scan_rx) = std::sync::mpsc::sync_channel::<(V, V)>(8);
-    if server.is_none() {
+    // File traversal and rendering have independent queues, so scanning
+    // thousands of tracks does not block the playlist or media requests.
+    let workers = server.is_none().then(|| {
         let folder = dir.clone();
-        std::thread::spawn(move || {
-            for (id, paths) in scan_rx {
-                let mut message = json!({"id":id});
-                match std::panic::catch_unwind(|| desktop::add_paths(&folder, &paths)) {
-                    Ok(items) => message["data"] = items,
-                    Err(_) => message["error"] = json!("Ошибка при чтении файлов"),
-                }
-                if reply(&message).is_err() {
-                    break;
-                }
-            }
-        });
-    }
+        (
+            worker(move |paths| Ok(desktop::add_paths(&folder, paths))),
+            worker(views::render),
+        )
+    });
     writeln!(out, "{}", json!({"ready":true}))?;
     out.flush()?;
     for line in io::stdin().lock().lines() {
@@ -108,11 +100,18 @@ fn main() -> Result<()> {
         }
         let id = req["id"].take();
         let data = req["data"].take();
-        if server.is_none() && req["op"] == "addPaths" {
-            if scan_tx.try_send((id.clone(), data)).is_err() {
-                reply(&json!({"id":id,"error":"Слишком много заданий импорта"}))?;
+        if let Some((scan, render)) = &workers {
+            let queue = match s(&req["op"]) {
+                "addPaths" => Some(scan),
+                "render" => Some(render),
+                _ => None,
+            };
+            if let Some(queue) = queue {
+                if queue.try_send((id.clone(), data)).is_err() {
+                    reply(&json!({"id":id,"error":"Слишком много заданий"}))?;
+                }
+                continue;
             }
-            continue;
         }
         let result = if let Some(state) = server.as_mut() {
             state.handle(s(&req["op"]), data)
@@ -124,14 +123,7 @@ fn main() -> Result<()> {
                 desktop::handle(&dir, op, data)
             }
         };
-        let mut response = match result {
-            Ok(data) => {
-                let mut msg = json!({"id":id});
-                msg["data"] = data;
-                msg
-            }
-            Err(e) => json!({"id":id,"error":e.to_string()}),
-        };
+        let mut response = response(id, result);
         if let Some(state) = server.as_mut() {
             response["events"] = V::Array(std::mem::take(&mut state.events));
         }
@@ -140,9 +132,35 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+fn response(id: V, result: Result<V>) -> V {
+    let mut msg = json!({"id":id});
+    match result {
+        Ok(data) => msg["data"] = data,
+        Err(e) => msg["error"] = json!(e.to_string()),
+    }
+    msg
+}
+
+fn worker(
+    job: impl Fn(&V) -> Result<V> + Send + std::panic::RefUnwindSafe + 'static,
+) -> std::sync::mpsc::SyncSender<(V, V)> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(8);
+    std::thread::spawn(move || {
+        for (id, data) in rx {
+            let result = std::panic::catch_unwind(|| job(&data))
+                .unwrap_or_else(|_| Err("Ошибка обработки данных".into()));
+            if reply(&response(id, result)).is_err() {
+                break;
+            }
+        }
+    });
+    tx
+}
+
 fn reply(msg: &V) -> io::Result<()> {
-    let mut out = io::BufWriter::new(io::stdout().lock());
-    serde_json::to_writer(&mut out, msg)?;
-    writeln!(out)?;
-    out.flush()
+    let mut payload = serde_json::to_vec(msg)?;
+    payload.push(b'\n');
+    let mut stream = io::stdout().lock();
+    stream.write_all(&payload)?;
+    stream.flush()
 }
